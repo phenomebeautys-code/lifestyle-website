@@ -1,5 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+// @ts-ignore plain JS module shared with tests
+import { unitsFitInBox } from "../_shared/box-packing.mjs";
 
 const SUPABASE_URL         = Deno.env.get('SUPABASE_URL')              ?? '';
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -45,48 +47,9 @@ function getPackedDimensions(dims: ProductDims): PackedUnit {
   return { l: dims.length_cm, w: dims.width_cm, h: dims.height_cm };
 }
 
-/* ── Greedy layer bin-packing: same algorithm as packaging-engine.ts ── */
+/* ── Box fit: shared with the admin preview (see _shared/box-packing.mjs). ── */
 function fitsInBox(units: PackedUnit[], box: PudoRate): boolean {
-  const remaining = [...units].sort((a, b) => b.h - a.h);
-  let usedHeight = 0;
-
-  while (remaining.length > 0) {
-    const layerHeight = remaining[0].h;
-    usedHeight += layerHeight;
-    if (usedHeight > box.max_height_cm) return false;
-
-    let usedL = 0, usedW = 0, rowH = 0;
-    const packedIdx: number[] = [];
-
-    for (let i = 0; i < remaining.length; i++) {
-      const u = remaining[i];
-      if (u.h > layerHeight) continue;
-
-      if (usedL + u.l <= box.max_length_cm && u.w <= box.max_width_cm) {
-        if (usedW + u.w <= box.max_width_cm) {
-          usedL += u.l;
-          rowH = Math.max(rowH, u.w);
-          packedIdx.push(i);
-        } else if (u.l <= box.max_length_cm && u.w <= box.max_width_cm) {
-          usedW += rowH;
-          usedL = u.l;
-          rowH = u.w;
-          if (usedW + rowH <= box.max_width_cm) packedIdx.push(i);
-        }
-      } else if (u.w <= box.max_length_cm && u.l <= box.max_width_cm) {
-        if (usedL + u.w <= box.max_length_cm) {
-          usedL += u.w;
-          rowH = Math.max(rowH, u.l);
-          packedIdx.push(i);
-        }
-      }
-    }
-
-    if (packedIdx.length === 0) return false;
-    for (let i = packedIdx.length - 1; i >= 0; i--) remaining.splice(packedIdx[i], 1);
-  }
-
-  return true;
+  return unitsFitInBox(units, Number(box.max_length_cm), Number(box.max_width_cm), Number(box.max_height_cm));
 }
 
 Deno.serve(async (req: Request) => {

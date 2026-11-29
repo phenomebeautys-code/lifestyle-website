@@ -20,6 +20,8 @@
  *   XL  60 × 41 × 69 cm  max 20 kg  box cost R45
  * ─────────────────────────────────────────────────────────────────────────────
  */
+// @ts-ignore plain JS module shared with tests
+import { unitsFitInBox } from './box-packing.mjs';
 
 export interface ProductDimensions {
   id:         string;
@@ -88,75 +90,9 @@ function getPackedDimensions(p: ProductDimensions): { l: number; w: number; h: n
 // ── 2D strip packing — fits items into a box floor, stacks layers if needed ───
 // Returns true if all items fit within the box dimensions
 function fitsInBox(items: PackedItem[], box: PudoBox): boolean {
-  // Flatten to individual units (qty expanded)
   const units: { l: number; w: number; h: number }[] = [];
-  for (const item of items) {
-    for (let i = 0; i < item.qty; i++) {
-      units.push({ l: item.l, w: item.w, h: item.h });
-    }
-  }
-
-  // Sort units: tallest first (greedy — place tallest items to minimise wasted height)
-  units.sort((a, b) => b.h - a.h);
-
-  let usedHeight = 0;       // total height consumed so far
-  let remainingUnits = [...units];
-
-  // Pack in layers — each layer fills the box floor as much as possible
-  while (remainingUnits.length > 0) {
-    const layerHeight = remainingUnits[0].h; // tallest remaining unit sets layer height
-    usedHeight += layerHeight;
-
-    if (usedHeight > box.boxH) return false; // exceeds box height
-
-    // Fill this layer: strip-pack along the length axis
-    let usedL = 0;
-    let usedW = 0;
-    let rowH   = 0;
-    const packed: number[] = []; // indices of units placed in this layer
-
-    for (let i = 0; i < remainingUnits.length; i++) {
-      const u = remainingUnits[i];
-      if (u.h > layerHeight) continue; // won't fit in this layer height
-
-      // Try placing in current row
-      if (usedL + u.l <= box.boxL && u.w <= box.boxW) {
-        // Fits in current row along length
-        if (usedW + u.w <= box.boxW) {
-          usedL += u.l;
-          rowH   = Math.max(rowH, u.w);
-          packed.push(i);
-        } else if (u.l <= box.boxL && u.w <= box.boxW) {
-          // Start new row in this layer
-          usedW += rowH;
-          usedL  = u.l;
-          rowH   = u.w;
-          if (usedW + rowH <= box.boxW) {
-            packed.push(i);
-          }
-        }
-      } else if (u.w <= box.boxL && u.l <= box.boxW) {
-        // Try rotated 90° on the floor (swap l and w)
-        if (usedL + u.w <= box.boxL) {
-          usedL += u.w;
-          rowH   = Math.max(rowH, u.l);
-          packed.push(i);
-        }
-      }
-    }
-
-    if (packed.length === 0) {
-      // Nothing could be packed — remaining item is too large even alone
-      return false;
-    }
-
-    // Remove packed items from remaining (reverse order to preserve indices)
-    for (let i = packed.length - 1; i >= 0; i--) {
-      remainingUnits.splice(packed[i], 1);
-    }
-  }
-
-  return true;
+  for (const item of items) for (let i = 0; i < item.qty; i++) units.push({ l: item.l, w: item.w, h: item.h });
+  return unitsFitInBox(units, box.boxL, box.boxW, box.boxH);
 }
 
 // ── Main export: determine minimum box for cart ───────────────────────────────

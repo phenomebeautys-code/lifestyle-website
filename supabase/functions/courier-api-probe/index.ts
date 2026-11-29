@@ -48,8 +48,14 @@ Deno.serve(async (req: Request) => {
   if (!service && !sameSecret(req.headers.get('x-cron-secret') ?? '', typeof s?.value?.secret === 'string' ? s.value.secret : '')) return json({ error: 'Forbidden' }, 403);
   if (!PUDO_KEY) return json({ pudo_key_present: false });
 
+  const door = (street: string, area: string, city: string, zone: string, code: string, lat: number, lng: number) =>
+    quote({ collection_address: { terminal_id: 'CG1014' }, delivery_address: { type: 'residential', street_address: street, local_area: area, city, zone, code, country: 'ZA', lat, lng } });
+  const brief = (q: any) => q.rates ? q.rates.map((r: any) => `${r.box} ${r.rate}`).join(', ') : q;
   return json({
     pudo_key_present: true,
+    door_johannesburg: brief(await door('Jan Smuts Avenue', 'Rosebank', 'Johannesburg', 'Gauteng', '2196', -26.1452, 28.0436)),
+    door_remote_springbok: brief(await door('Voortrekker Street', 'Springbok', 'Springbok', 'Northern Cape', '8240', -29.6643, 17.8865)),
+    locker_jhb: brief(await quote({ collection_address: { terminal_id: 'CG1014' }, delivery_address: { terminal_id: 'RVM01777' } })),
     locker_to_locker: await quote({ collection_address: { terminal_id: 'CG1014' }, delivery_address: { terminal_id: 'RVM00479' } }),
     locker_to_door: await quote({ collection_address: { terminal_id: 'CG1014' }, delivery_address: { type: 'residential', street_address: 'Main Road', local_area: 'Claremont', city: 'Cape Town', zone: 'Western Cape', code: '7708', country: 'ZA', lat: -33.9806, lng: 18.4653 } }),
   });
