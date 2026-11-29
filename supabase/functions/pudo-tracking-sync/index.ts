@@ -4,7 +4,10 @@
  * Every 30 minutes (pg_cron) it checks paid, open orders that have a Pudo booking (shipment id) or a
  * waybill typed in by hand. When Pudo reports a new status it is saved and noted on the order
  * timeline. When the parcel is with Pudo the order moves to Dispatched, and when Pudo delivers it
- * the order moves to Delivered; each move sends the customer the usual status email once.
+ * the order moves to Delivered.
+ *
+ * Emails: Pudo itself texts the customer tracking updates and the collection PIN, so Dispatched is
+ * recorded quietly. Only Delivered sends the shop's email (the last one the customer gets from us).
  *
  * POST {}                  : check all open orders (scheduler secret or service role)
  * POST { order_id }        : check one order now (used by the admin "Refresh tracking" button)
@@ -25,6 +28,9 @@ function sameSecret(a: string, b: string) {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+
+// Order statuses that send the shop's own email when Pudo moves the order there.
+const EMAIL_ON = new Set(['delivered']);
 
 const ORDER_FIELDS = 'id, status, payment_status, cancelled_at, pudo_shipment_id, pudo_tracking_ref, pudo_status';
 
@@ -61,7 +67,7 @@ async function syncOrder(db: any, order: any) {
         moved = next.to;
         await db.from('order_events').insert({ order_id: order.id, actor: 'system', kind: 'status',
           message: `Status changed from ${order.status} to ${next.to} (from Pudo tracking).`, data: { from: order.status, to: next.to, source: 'pudo' } });
-        if (next.email) {
+        if (next.email && EMAIL_ON.has(next.to)) {
           try {
             const res = await fetch(`${SUPABASE_URL}/functions/v1/send-order-email`, {
               method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY },
