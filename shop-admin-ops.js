@@ -19,6 +19,21 @@
     return data;
   }
 
+  // Pudo tools live in their own function (pudo-admin); same sign-in, same token refresh as callEdge.
+  const PUDO_URL = 'https://papdxjcfimeyjgzmatpl.supabase.co/functions/v1/pudo-admin';
+  async function callPudo(action, payload) {
+    const post = token => fetch(PUDO_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, password: token, ...(payload || {}) }) });
+    let res = await post(window.ShopAdmin.adminToken);
+    if (res.status === 401 && window.ShopAdminAccount && window.ShopAdminAccount.isAccountSession()) {
+      const fresh = await window.ShopAdminAccount.refresh();
+      if (fresh) { try { adminToken = fresh; } catch { /* older page */ } res = await post(fresh); }
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+    return data;
+  }
+
   function patchOrder(id, fields) {
     const o = allOrders.find(x => x.id === id);
     if (o) Object.assign(o, fields);
@@ -54,14 +69,7 @@
         </div>
       </div>
 
-      <div class="ops-block">
-        <div class="ops-label">Pudo tracking reference</div>
-        <div class="ops-row">
-          <input class="field-input" id="odTracking" value="${esc(o.pudo_tracking_ref || '')}" placeholder="Tracking reference" />
-          <button class="btn btn-secondary" id="odTrackingSave">Save</button>
-        </div>
-        <div class="ops-hint">Saved on the order only. Pudo sends the customer their tracking updates.</div>
-      </div>
+      <div class="ops-block" id="odPudo"></div>
 
       ${isPaid && remaining > 0 ? `
       <details class="ops-block ops-details">
@@ -100,11 +108,7 @@
 
     $('odTagsSave').onclick = () => run('set_order_tags', { order_id: o.id, tags: $('odTags').value.split(',').map(s => s.trim()).filter(Boolean) },
       d => patchOrder(o.id, { tags: d.tags }), 'Tags saved.');
-    $('odTrackingSave').onclick = () => {
-      const ref = $('odTracking').value.trim();
-      if (!ref) { showToast('Enter the tracking reference.', true); return; }
-      run('set_tracking', { order_id: o.id, tracking_ref: ref }, () => patchOrder(o.id, { pudo_tracking_ref: ref }), 'Tracking reference saved.');
-    };
+    renderPudo(o, host, run);
     $('odNoteBtn').onclick = () => {
       const note = $('odNote').value.trim();
       if (!note) { showToast('Write a note first.', true); return; }
@@ -151,6 +155,177 @@
       }
     }
   }
+
+  /* ── Pudo delivery (inside the order detail) ────────────────────────
+     Book with Pudo (price shown first, nothing charged until confirmed), labels, drop-off PIN,
+     tracking refresh, cancel while waiting for drop-off, proof of delivery. Statuses then follow
+     Pudo automatically (pudo-tracking-sync). */
+  const PUDO_WORDS = {
+    'submitted': 'Booked', 'deposit-pending': 'Booked, waiting for drop-off', 'customer-deposited': 'Dropped off at the locker',
+    'collection-assigned': 'Courier assigned to collect', 'collected': 'Collected by Pudo', 'in-transit': 'In transit',
+    'at-hub': 'At a Pudo hub', 'out-for-delivery': 'Out for delivery', 'delivered': 'Delivered',
+    'delivery-failed-attempt': 'Delivery attempt failed', 'cancelled': 'Booking cancelled',
+  };
+  const pudoWords = s => s ? (PUDO_WORDS[s] || (s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g, ' '))) : 'Not checked yet';
+  const WAITING = ['', 'submitted', 'deposit-pending'];
+
+  function openPdf(base64, filename) {
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const win = window.open(url, '_blank');
+    if (!win) { const a = document.createElement('a'); a.href = url; a.download = filename || 'pudo-label.pdf'; a.click(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  async function renderPudo(o, host, run) {
+    const box = $('odPudo');
+    if (!box) return;
+    box.innerHTML = '<div class="ops-label">Pudo delivery</div><p class="ops-hint"><span class="spinner"></span> Loading…</p>';
+    try {
+      const { order } = await callPudo('pudo_order', { order_id: o.id });
+      Object.assign(o, order);
+      const listed = allOrders.find(x => x.id === o.id);
+      if (listed) Object.assign(listed, order);
+    } catch (err) {
+      box.innerHTML = `<div class="ops-label">Pudo delivery</div><div class="ops-alert ops-alert--soft">${esc(err.message)}</div>`;
+      return;
+    }
+    const isPaid = o.payment_status === 'paid';
+    const cancelled = !!o.cancelled_at || o.status === 'cancelled';
+    const booked = !!o.pudo_shipment_id && o.pudo_status !== 'cancelled';
+    const tracked = booked || (!!o.pudo_tracking_ref && o.pudo_status !== 'cancelled');
+    const free = o.delivery_meta && o.delivery_meta.free_delivery === true;
+
+    let html = '<div class="ops-label">Pudo delivery</div>';
+    if (tracked) {
+      html += `
+        <div class="ops-pudo-status"><span class="ops-tag">${esc(pudoWords(o.pudo_status || ''))}</span>
+          ${o.pudo_checked_at ? `<span class="ops-hint">checked ${when(o.pudo_checked_at)}</span>` : ''}</div>
+        <dl class="ops-kv">
+          ${o.pudo_tracking_ref ? `<dt>Waybill</dt><dd>${esc(o.pudo_tracking_ref)}</dd>` : ''}
+          ${o.pudo_service ? `<dt>Service</dt><dd>${esc(o.pudo_service)}</dd>` : ''}
+          ${o.pudo_rate != null ? `<dt>Pudo charged</dt><dd>${money(o.pudo_rate)} <span class="ops-hint">(customer paid ${free ? 'R0, free delivery' : money(o.delivery_fee)})</span></dd>` : ''}
+          ${o.pudo_booked_at ? `<dt>Booked</dt><dd>${when(o.pudo_booked_at)}</dd>` : ''}
+        </dl>
+        <div class="ops-row ops-wrap">
+          ${booked ? '<button class="btn btn-secondary" id="pudoWaybill">Waybill PDF</button><button class="btn btn-secondary" id="pudoSticker">Sticker label</button>' : ''}
+          ${booked && WAITING.includes(o.pudo_status || '') ? '<button class="btn btn-secondary" id="pudoPin">Show drop-off PIN</button>' : ''}
+          <button class="btn btn-secondary" id="pudoRefresh">Refresh tracking</button>
+          ${o.pudo_status === 'delivered' && o.pudo_shipment_id ? '<button class="btn btn-secondary" id="pudoPod">Proof of delivery</button>' : ''}
+          ${booked && WAITING.includes(o.pudo_status || '') ? '<button class="btn btn-secondary ops-danger" id="pudoCancel">Cancel booking</button>' : ''}
+        </div>
+        <div id="pudoExtra"></div>
+        <div class="ops-hint">The order status follows Pudo: Dispatched once the parcel is with Pudo, Delivered when Pudo delivers it. The customer gets the usual email each time.</div>`;
+    } else if (isPaid && !cancelled) {
+      html += `
+        <p class="ops-hint">Book this parcel with Pudo from your drop-off locker. You see the box and price first; nothing is charged until you confirm.</p>
+        <div class="ops-row ops-wrap"><button class="btn btn-primary" id="pudoPreviewBtn">Book with Pudo</button></div>
+        <div id="pudoPreview"></div>`;
+    } else {
+      html += `<p class="ops-hint">${cancelled ? 'This order is cancelled.' : 'Pudo booking opens once the order is paid.'}</p>`;
+    }
+    html += `
+      <details class="ops-details"${tracked ? '' : ' open'}>
+        <summary class="ops-hint">${tracked ? 'Change the waybill' : 'Booked in the Pudo portal or app? Enter its waybill'}</summary>
+        <div class="ops-row">
+          <input class="field-input" id="odTracking" value="${esc(o.pudo_tracking_ref || '')}" placeholder="Waybill, e.g. LD-KDZEHZ" />
+          <button class="btn btn-secondary" id="odTrackingSave">Save</button>
+        </div>
+        <div class="ops-hint">Saved waybills are tracked automatically, the same as bookings made here.</div>
+      </details>`;
+    box.innerHTML = html;
+
+    const busy = on => box.querySelectorAll('button').forEach(b => { b.disabled = on; });
+    const act = async (action, payload) => { busy(true); try { return await callPudo(action, { order_id: o.id, ...(payload || {}) }); } finally { busy(false); } };
+
+    $('odTrackingSave').onclick = async () => {
+      const ref = $('odTracking').value.trim();
+      if (!ref) { showToast('Enter the waybill.', true); return; }
+      busy(true);
+      try {
+        await call('set_tracking', { order_id: o.id, tracking_ref: ref });
+        patchOrder(o.id, { pudo_tracking_ref: ref });
+        let msg = 'Waybill saved.';
+        try {
+          const r = await callPudo('pudo_refresh', { order_id: o.id });
+          msg += ` Pudo: ${pudoWords(r.pudo_status)}.` + (r.moved ? ` Order moved to ${r.moved}${r.emailed ? ' and the customer was emailed' : ''}.` : '');
+        } catch (err) { msg += ' Pudo could not be checked just now; it is checked again within 30 minutes.'; }
+        showToast(msg);
+        window.ShopAdminOrderDetail.openOrderDetail(o.id);
+      } catch (err) { showToast(err.message, true); busy(false); }
+    };
+
+    if ($('pudoPreviewBtn')) $('pudoPreviewBtn').onclick = async () => {
+      const out = $('pudoPreview');
+      out.innerHTML = '<p class="ops-hint"><span class="spinner"></span> Getting the box size and Pudo price…</p>';
+      try {
+        const { preview: p } = await act('pudo_preview');
+        out.innerHTML = `
+          <div class="ops-confirm">
+            <dl class="ops-kv">
+              <dt>Box</dt><dd>${esc(p.box)} · ${esc(p.service)}</dd>
+              <dt>From</dt><dd>${esc(p.from)}</dd>
+              <dt>To</dt><dd>${esc(p.to)}</dd>
+              <dt>Recipient</dt><dd>${esc(p.recipient)} · ${esc(p.mobile)}</dd>
+              <dt>Pudo price</dt><dd><strong>${money(p.rate)}</strong> <span class="ops-hint">(customer paid ${p.free_delivery ? 'R0, free delivery' : money(p.customer_paid)})</span></dd>
+            </dl>
+            <div class="ops-row ops-wrap">
+              <button class="btn btn-primary" id="pudoConfirm">Confirm booking · ${money(p.rate)} from the Pudo balance</button>
+              <button class="btn btn-secondary" id="pudoBack">Not now</button>
+            </div>
+          </div>`;
+        $('pudoBack').onclick = () => { out.innerHTML = ''; };
+        $('pudoConfirm').onclick = async () => {
+          try {
+            const r = await act('pudo_book', { expected_rate: p.rate });
+            patchOrder(o.id, { pudo_shipment_id: r.shipment_id, pudo_tracking_ref: r.waybill, pudo_status: r.status || 'submitted', pudo_rate: r.rate, pudo_service: p.service, pudo_booked_at: new Date().toISOString() });
+            showToast(`Booked with Pudo. Waybill ${r.waybill || r.shipment_id}.${r.pin ? ' Drop-off PIN ' + r.pin + '.' : ''}`);
+            window.ShopAdminOrderDetail.openOrderDetail(o.id);
+          } catch (err) { showToast(err.message, true); }
+        };
+      } catch (err) {
+        out.innerHTML = `<div class="ops-alert ops-alert--soft">${esc(err.message)}</div>`;
+      }
+    };
+
+    const label = kind => async () => {
+      try { const r = await act('pudo_label', { kind }); openPdf(r.pdf, r.filename); }
+      catch (err) { showToast(err.message, true); }
+    };
+    if ($('pudoWaybill')) $('pudoWaybill').onclick = label('waybill');
+    if ($('pudoSticker')) $('pudoSticker').onclick = label('sticker');
+    if ($('pudoPin')) $('pudoPin').onclick = async () => {
+      try {
+        const r = await act('pudo_pin');
+        $('pudoExtra').innerHTML = r.pin
+          ? `<div class="ops-alert ops-alert--soft">Drop-off PIN: <strong class="ops-pin">${esc(r.pin)}</strong> · enter it at the locker to drop the parcel.</div>`
+          : '<div class="ops-alert ops-alert--soft">Pudo gave no PIN for this booking. Check the Pudo app.</div>';
+      } catch (err) { showToast(err.message, true); }
+    };
+    if ($('pudoRefresh')) $('pudoRefresh').onclick = async () => {
+      try {
+        const r = await act('pudo_refresh');
+        patchOrder(o.id, { pudo_status: r.pudo_status, pudo_checked_at: new Date().toISOString(), ...(r.moved ? { status: r.moved } : {}) });
+        showToast(r.moved ? `Pudo: ${pudoWords(r.pudo_status)}. Order moved to ${r.moved}${r.emailed ? ' and the customer was emailed' : ''}.` : `Pudo: ${pudoWords(r.pudo_status)}.`);
+        window.ShopAdminOrderDetail.openOrderDetail(o.id);
+      } catch (err) { showToast(err.message, true); }
+    };
+    if ($('pudoPod')) $('pudoPod').onclick = async () => {
+      try {
+        const r = await act('pudo_pod');
+        $('pudoExtra').innerHTML = r.images && r.images.length
+          ? `<div class="ops-pod">${r.images.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Proof of delivery" loading="lazy" /></a>`).join('')}</div>`
+          : '<div class="ops-alert ops-alert--soft">Pudo has no delivery photos for this parcel.</div>';
+      } catch (err) { showToast(err.message, true); }
+    };
+    if ($('pudoCancel')) $('pudoCancel').onclick = () => {
+      if (!confirm('Cancel this Pudo booking? Only do this before the parcel is dropped at the locker. You can book again afterwards.')) return;
+      act('pudo_cancel').then(() => { patchOrder(o.id, { pudo_status: 'cancelled' }); showToast('Pudo booking cancelled.'); window.ShopAdminOrderDetail.openOrderDetail(o.id); })
+        .catch(err => showToast(err.message, true));
+    };
+  }
+
+  window.ShopAdminPudo = { call: callPudo };
 
   async function loadTimeline(orderId) {
     const list = $('odTimeline');

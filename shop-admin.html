@@ -603,6 +603,35 @@
           <button class="btn btn-primary" id="fdSave">Save</button>
         </div>
       </div>
+
+      <div class="panel ops-panel">
+        <div class="panel-title">Pudo: where you drop parcels</div>
+        <p class="ops-help" id="psSummary">Loading…</p>
+        <div class="ops-form">
+          <label class="field-label" for="psTerminal">Drop-off locker code</label>
+          <input class="field-input" id="psTerminal" maxlength="20" placeholder="e.g. CG1014" autocomplete="off" />
+          <label class="field-label" for="psTerminalName">Locker name (for your reference)</label>
+          <input class="field-input" id="psTerminalName" maxlength="120" placeholder="e.g. Golden Acre" />
+          <label class="field-label" for="psName">Sender name</label>
+          <input class="field-input" id="psName" maxlength="120" placeholder="PhenomeBeauty" />
+          <label class="field-label" for="psEmail">Sender email</label>
+          <input class="field-input" id="psEmail" type="email" maxlength="254" />
+          <label class="field-label" for="psMobile">Sender mobile</label>
+          <input class="field-input" id="psMobile" type="tel" maxlength="20" placeholder="e.g. 082 123 4567" />
+          <p class="ops-hint">Used for "Book with Pudo" on paid orders. The locker code is on the locker and in the Pudo app; it is checked with Pudo when you save.</p>
+          <button class="btn btn-primary" id="psSave">Save</button>
+        </div>
+      </div>
+
+      <div class="panel ops-panel">
+        <div class="panel-title">Pudo account</div>
+        <p class="ops-help">What deliveries cost you against what customers paid, and your Pudo charges.</p>
+        <div class="ops-row ops-wrap">
+          <button class="btn btn-secondary" id="paLoad">Show Pudo costs</button>
+          <button class="btn btn-secondary" id="paStatement">Last month's statement (PDF)</button>
+        </div>
+        <div id="paBody"></div>
+      </div>
     </section>
 
     <!-- ACCOUNT -->
