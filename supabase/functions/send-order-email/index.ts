@@ -15,6 +15,8 @@
  *
  * Synced from live version 26, plus discount, free-delivery and gift card lines in the totals,
  * and gift card purchase wording (delivery_method 'digital').
+ * Nov 2026: customer emails restyled to the brand tokens of the marketing and gift card emails
+ * (cream, blush card, black footer, Abril wordmark, Montserrat), logo hosted on the site.
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -23,52 +25,14 @@ const RESEND_API  = 'https://api.resend.com/emails';
 const FROM        = 'PhenomeBeauty Orders <orders@phenomebeauty.co.za>';
 const ADMIN_EMAIL = 'phenomebeautys@gmail.com';
 const STORE_URL   = 'https://www.phenomebeauty.co.za';
-const LOGO_URL    = 'https://iili.io/CuD3cmP.png';
-const WA_LINK     = 'https://wa.me/2745115725';
+const LOGO_URL    = `${STORE_URL}/assets/brand/pb-logo-email.png`;
+const WA_LINK     = 'https://wa.me/27745115725';
 
-/* ── Shared CSS for customer-facing emails ─────────────────────────────────── */
-const BASE_STYLE = `
-  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;600&family=Inter:wght@400;500;600;700&display=swap');
-  body { margin:0; padding:0; background:#0a0a0c; font-family:'Inter',sans-serif; color:#e8e4dc; }
-  .wrap { max-width:600px; margin:0 auto; background:#0a0a0c; }
-  .header { background:#0a0a0c; padding:36px 40px 24px; border-bottom:1px solid rgba(255,255,255,0.08); text-align:center; }
-  .logo { display:block; margin:0 auto 18px; width:140px; height:auto; }
-  .headline { font-family:'Cormorant Garamond','Georgia',serif; font-size:28px; font-weight:300; color:#f5f0e8; line-height:1.25; letter-spacing:0.02em; }
-  .body { padding:32px 40px; }
-  .section { background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:24px; margin-bottom:20px; }
-  .section-label { font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#7a7060; margin-bottom:12px; }
-  .detail { font-size:14px; color:#b0a898; margin-top:4px; line-height:1.5; }
-  .item-row { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.06); font-size:14px; }
-  .item-row:last-child { border-bottom:none; }
-  .item-name { color:#e8e4dc; font-weight:500; }
-  .item-meta { font-size:12px; color:#7a7060; margin-top:2px; }
-  .item-price { color:#b8a98a; font-weight:700; white-space:nowrap; }
-  .badge { display:inline-block; padding:4px 12px; border-radius:40px; font-size:11px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; }
-  .badge-pending   { background:rgba(251,191,36,0.1);   border:1px solid rgba(251,191,36,0.3);  color:#fbbf24; }
-  .badge-paid      { background:rgba(74,222,128,0.1);   border:1px solid rgba(74,222,128,0.3);  color:#4ade80; }
-  .badge-onitsway  { background:rgba(245,243,239,0.08); border:1px solid rgba(245,243,239,0.18); color:#f5f0e8; }
-  .badge-delivered { background:rgba(74,222,128,0.12);  border:1px solid rgba(74,222,128,0.3);  color:#4ade80; }
-  .gift-box { background:rgba(255,200,80,0.06); border:1px solid rgba(255,200,80,0.2); border-radius:12px; padding:18px 24px; margin-bottom:20px; }
-  .gift-label { font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#fbbf24; margin-bottom:8px; }
-  .gift-msg { font-size:14px; font-style:italic; color:#e8d898; line-height:1.6; }
-  .delivery-note { background:rgba(184,169,138,0.06); border:1px solid rgba(184,169,138,0.18); border-radius:12px; padding:20px 24px; margin-bottom:20px; }
-  .delivery-note-label { font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#b8a98a; margin-bottom:10px; }
-  .delivery-note-copy { font-size:14px; color:#b0a898; line-height:1.75; }
-  .delivery-note-copy strong { color:#f5f0e8; }
-  .cta-btn { display:inline-block; background:#b8a98a; color:#0a0a0c; text-decoration:none; font-weight:700; font-size:13px; letter-spacing:0.08em; text-transform:uppercase; padding:14px 32px; border-radius:8px; margin-top:8px; }
-  .sign { font-size:14px; color:#b0a898; margin-top:28px; line-height:1.7; }
-  .sign strong { color:#f5f0e8; }
-  .footer { padding:28px 40px; border-top:1px solid rgba(255,255,255,0.06); text-align:center; }
-  .footer p { font-size:12px; color:#4a4640; line-height:1.7; margin:0; }
-  .footer a { color:#7a7060; text-decoration:none; }
-  @media (max-width:600px) {
-    .header, .body, .footer { padding-left:20px; padding-right:20px; }
-    .headline { font-size:22px; }
-    .logo { width:110px; }
-  }
-`;
+/* Brand tokens, the same as the marketing and gift card emails (_shared/campaigns.mjs). */
+const T = { cream: '#F3F1E8', paper: '#FAF9F5', blush: '#F2C6C2', ink: '#000000', muted: '#555555' };
+const SANS  = 'Montserrat,Helvetica,Arial,sans-serif';
+const SERIF = "'Abril Fatface',Georgia,'Times New Roman',serif";
 
-/* ── Helpers ───────────────────────────────────────────────────────────────── */
 function esc(str: string | null | undefined): string {
   return (str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
@@ -88,7 +52,6 @@ function deliveryText(order: Record<string, any>): string {
   return order.delivery_meta?.free_delivery === true && Number(order.delivery_fee) === 0 ? 'Free' : fmt(order.delivery_fee);
 }
 
-/* ── Delivery label ────────────────────────────────────────────────────────── */
 function deliveryLabel(order: Record<string, any>): { method: string; address: string } {
   if (order.delivery_method === 'digital') {
     return { method: 'Gift card by email', address: order.delivery_address || '' };
@@ -106,192 +69,130 @@ function deliveryLabel(order: Record<string, any>): { method: string; address: s
   };
 }
 
-/* ── Items HTML ────────────────────────────────────────────────────────────── */
+/* ── Building blocks (tables and inline styles, so every mail app shows them the same) ── */
+const P = (html: string, extra = '') => `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;${extra}">${html}</p>`;
+
+function badge(label: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px;"><tr><td bgcolor="${T.paper}" style="background:${T.paper};border-radius:999px;padding:6px 14px;font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:${T.ink};">${esc(label)}</td></tr></table>`;
+}
+
+function box(label: string, inner: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${T.paper}" style="background:${T.paper};border-radius:20px;margin:8px 0 16px;"><tr><td style="padding:18px 20px;">
+    <div style="font-size:11px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:${T.muted};margin:0 0 10px;">${esc(label)}</div>
+    ${inner}
+  </td></tr></table>`;
+}
+
+function button(label: string, href: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px;"><tr><td bgcolor="${T.ink}" style="background:${T.ink};border-radius:999px;">
+    <a href="${esc(href)}" style="display:inline-block;padding:15px 30px;font-size:15px;font-weight:600;color:${T.cream};text-decoration:none;">${esc(label)}</a></td></tr></table>`;
+}
+
 function itemsHTML(items: any[]): string {
-  if (!items?.length) return '<div style="color:#7a7060;font-size:14px;padding:8px 0">No items</div>';
-  return items.map(i => `
-    <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:14px;">
-      <div style="flex:1;min-width:0;padding-right:24px;">
-        <div class="item-name">${esc(i.name)}</div>
-        ${i.variant ? `<div class="item-meta">${esc(i.variant)}</div>` : ''}
-        ${i.size    ? `<div class="item-meta">Size: ${esc(i.size)}</div>` : ''}
-        <div class="item-meta">Qty: ${i.qty}</div>
-      </div>
-      <div class="item-price">${fmt(i.price * i.qty)}</div>
-    </div>`).join('');
+  if (!items?.length) return `<div style="font-size:14px;color:${T.muted};">No items</div>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${items.map((i, n) => `
+    <tr><td style="padding:${n ? '12px' : '0'} 0 12px;${n < items.length - 1 ? 'border-bottom:1px solid rgba(0,0,0,0.08);' : ''}font-size:15px;line-height:1.45;vertical-align:top;">
+      <strong style="font-weight:600;">${esc(i.name)}</strong>
+      ${i.variant ? `<div style="font-size:13px;color:${T.muted};">${esc(i.variant)}</div>` : ''}
+      ${i.size    ? `<div style="font-size:13px;color:${T.muted};">Size: ${esc(i.size)}</div>` : ''}
+      <div style="font-size:13px;color:${T.muted};">Qty: ${i.qty}</div>
+    </td><td align="right" style="padding:${n ? '12px' : '0'} 0 12px 16px;${n < items.length - 1 ? 'border-bottom:1px solid rgba(0,0,0,0.08);' : ''}font-size:15px;font-weight:600;white-space:nowrap;vertical-align:top;">${fmt(i.price * i.qty)}</td></tr>`).join('')}
+  </table>`;
 }
 
-/* ── Totals HTML ───────────────────────────────────────────────────────────── */
 function totalsHTML(order: Record<string, any>): string {
-  const rowStyle = 'display:flex;justify-content:space-between;padding:6px 0;font-size:14px;color:#b0a898;';
-  const valStyle = 'color:#b0a898;font-weight:700;white-space:nowrap;min-width:80px;text-align:right;';
-  const grandRow = 'display:flex;justify-content:space-between;padding:12px 0 6px;font-size:17px;font-weight:700;color:#f5f0e8;border-top:1px solid rgba(255,255,255,0.12);margin-top:4px;';
-  const grandVal = 'color:#b8a98a;font-weight:700;white-space:nowrap;min-width:80px;text-align:right;';
-
+  const row = (label: string, value: string) => `<tr><td style="padding:4px 0;font-size:14px;color:${T.muted};">${label}</td><td align="right" style="padding:4px 0;font-size:14px;color:${T.muted};white-space:nowrap;">${value}</td></tr>`;
   let html = '';
-  if (order.subtotal != null) {
-    html += `<div style="${rowStyle}"><span>Subtotal</span><span style="${valStyle}">${fmt(order.subtotal)}</span></div>`;
-  }
-  if (hasDiscount(order)) {
-    html += `<div style="${rowStyle}"><span>Discount${order.discount_code ? ' (' + esc(order.discount_code) + ')' : ''}</span><span style="${valStyle}">&minus;${fmt(order.discount_amount)}</span></div>`;
-  }
-  if (order.delivery_fee != null && order.delivery_method !== 'digital') {
-    html += `<div style="${rowStyle}"><span>Delivery</span><span style="${valStyle}">${deliveryText(order)}</span></div>`;
-  }
-  if (Number(order.gift_card_amount || 0) > 0) {
-    html += `<div style="${rowStyle}"><span>Gift card</span><span style="${valStyle}">&minus;${fmt(order.gift_card_amount)}</span></div>`;
-  }
-  html += `<div style="${grandRow}"><span>Total</span><span style="${grandVal}">${fmt(order.total_amount)}</span></div>`;
-  return html;
+  if (order.subtotal != null) html += row('Subtotal', fmt(order.subtotal));
+  if (hasDiscount(order)) html += row(`Discount${order.discount_code ? ' (' + esc(order.discount_code) + ')' : ''}`, `&minus;${fmt(order.discount_amount)}`);
+  if (order.delivery_fee != null && order.delivery_method !== 'digital') html += row('Delivery', deliveryText(order));
+  if (Number(order.gift_card_amount || 0) > 0) html += row('Gift card', `&minus;${fmt(order.gift_card_amount)}`);
+  html += `<tr><td style="padding:12px 0 0;border-top:1px solid rgba(0,0,0,0.12);font-size:17px;font-weight:600;">Total</td><td align="right" style="padding:12px 0 0;border-top:1px solid rgba(0,0,0,0.12);font-size:17px;font-weight:600;white-space:nowrap;">${fmt(order.total_amount)}</td></tr>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;">${html}</table>`;
 }
 
-/* ── Logo HTML ─────────────────────────────────────────────────────────────── */
-function logoHTML(): string {
-  return `<img src="${LOGO_URL}" alt="PhenomeBeauty" class="logo" />`;
+function orderBox(order: Record<string, any>): string {
+  const items = Array.isArray(order.items) ? order.items : [];
+  return box(`Order #${shortId(order.id)}`, itemsHTML(items) + totalsHTML(order));
 }
 
-/* ── Signature HTML ────────────────────────────────────────────────────────── */
+function deliveryBox(order: Record<string, any>): string {
+  const d = deliveryLabel(order);
+  return box('Delivery', `<div style="font-size:15px;font-weight:600;">${esc(d.method)}</div>${d.address ? `<div style="font-size:14px;color:${T.muted};margin-top:4px;line-height:1.5;">${esc(d.address)}</div>` : ''}`);
+}
+
+function giftBox(order: Record<string, any>): string {
+  return order.is_gift && order.gift_message
+    ? box('Gift message', `<div style="font-size:15px;font-style:italic;line-height:1.6;">&ldquo;${esc(order.gift_message)}&rdquo;</div>`) : '';
+}
+
 function signatureHTML(): string {
-  return `<p class="sign">Warm regards,<br><strong>Shu-meez</strong><br>PhenomeBeauty</p>`;
+  return P(`Warm regards,<br><strong style="font-weight:600;">Shu-meez</strong><br>Phenomebeauty`, 'margin-top:8px;');
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
-   EMAIL BUILDERS — CUSTOMER FACING
-══════════════════════════════════════════════════════════════════════════════ */
+/** The shared frame: logo and wordmark, blush card, black footer. Same as the marketing emails. */
+function frame(opts: { title: string; preheader: string; heading: string; body: string; email: string }): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet"><title>${esc(opts.title)}</title>
+<style>@media (max-width:600px){.pb-card{padding:32px 22px 28px !important;border-radius:32px 32px 0 0 !important}.pb-foot{padding:24px 22px !important;border-radius:0 0 32px 32px !important}.pb-h1{font-size:26px !important}.pb-word{font-size:28px !important}}</style></head>
+<body bgcolor="${T.cream}" style="margin:0;padding:0;background:${T.cream};font-family:${SANS};color:${T.ink};">
+<span style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(opts.preheader)}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${T.cream}" style="background:${T.cream};"><tr><td align="center" bgcolor="${T.cream}" style="padding:32px 16px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
+    <tr><td style="padding:0 8px 20px;">
+      <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+        <td style="vertical-align:middle;"><img src="${LOGO_URL}" width="64" height="64" alt="Phenomebeauty logo" style="display:block;width:64px;height:64px;border-radius:50%;border:0;"></td>
+        <td class="pb-word" style="vertical-align:middle;padding-left:16px;font-family:${SERIF};font-size:34px;line-height:1;color:${T.ink};">Phenomebeauty</td>
+      </tr></table>
+    </td></tr>
+    <tr><td class="pb-card" bgcolor="${T.blush}" style="background:${T.blush};border-radius:48px 48px 0 0;padding:40px 32px 36px;">
+      <h1 class="pb-h1" style="margin:0 0 20px;font-weight:500;font-size:30px;line-height:1.15;letter-spacing:-0.01em;">${esc(opts.heading)}</h1>
+      ${opts.body}
+    </td></tr>
+    <tr><td class="pb-foot" bgcolor="${T.ink}" style="background:${T.ink};border-radius:0 0 48px 48px;padding:28px 32px;color:${T.cream};font-size:13px;line-height:1.6;">
+      <p style="margin:0 0 6px;font-weight:600;">Phenomebeauty</p>
+      <p style="margin:0 0 12px;opacity:0.8;">Questions? WhatsApp <a href="${WA_LINK}" style="color:${T.cream};text-decoration:none;">+27 74 511 5725</a> &middot; <a href="${STORE_URL}" style="color:${T.cream};text-decoration:none;">phenomebeauty.co.za</a></p>
+      <p style="margin:0;opacity:0.7;font-size:12px;">This email was sent to ${esc(opts.email)} because you placed an order with Phenomebeauty.</p>
+    </td></tr>
+  </table>
+</td></tr></table></body></html>`;
+}
 
-/* ── 1. order_placed ── sent immediately when order is created ─────────────── */
-function buildOrderPlaced(order: Record<string, any>): { subject: string; html: string } {
-  const orderNo  = shortId(order.id);
-  const delivery = deliveryLabel(order);
-  const items    = Array.isArray(order.items) ? order.items : [];
-
+function buildOrderPlaced(order: Record<string, any>, reminder = false): { subject: string; html: string } {
+  const orderNo = shortId(order.id);
   const subject = `Your PhenomeBeauty order #${orderNo} is confirmed`;
-
-  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${BASE_STYLE}</style></head>
-<body><div class="wrap">
-  <div class="header">
-    ${logoHTML()}
-    <div class="headline">Order received.</div>
-  </div>
-  <div class="body">
-
-    <div style="margin-bottom:20px">
-      <span class="badge badge-pending">Payment Pending</span>
-    </div>
-
-    <p style="font-size:15px;color:#b0a898;line-height:1.7;margin:0 0 24px">
-      Hi <strong style="color:#f5f0e8">${esc(order.customer_name)}</strong>,<br><br>
-      Thank you for choosing PhenomeBeauty.<br><br>
-      We've received your order and it is currently awaiting payment confirmation. Once payment has been received, we'll begin preparing your order with care.
-    </p>
-
-    <div class="section">
-      <div class="section-label">Your order details</div>
-      ${itemsHTML(items)}
-      <div style="margin-top:16px">${totalsHTML(order)}</div>
-    </div>
-
-    <div class="section">
-      <div class="section-label">Delivery</div>
-      <div class="detail" style="font-weight:600;color:#e8e4dc">${esc(delivery.method)}</div>
-      ${delivery.address ? `<div class="detail">${esc(delivery.address)}</div>` : ''}
-    </div>
-
-    ${order.is_gift && order.gift_message ? `
-    <div class="gift-box">
-      <div class="gift-label">Gift Message</div>
-      <div class="gift-msg">&ldquo;${esc(order.gift_message)}&rdquo;</div>
-    </div>` : ''}
-
-    <p style="font-size:14px;color:#b0a898;line-height:1.7;margin:0 0 8px">
-      Questions about your order?
-      <a href="${WA_LINK}" style="color:#b8a98a">Contact us on WhatsApp</a>.
-    </p>
-
-    <p style="font-size:14px;color:#b0a898;line-height:1.7;margin:16px 0 0">
-      Thank you for making yourself a priority.
-    </p>
-
-    ${signatureHTML()}
-
-  </div>
-  <div class="footer">
-    <p>PhenomeBeauty &mdash; <a href="${STORE_URL}">${STORE_URL}</a><br>
-    This email was sent to ${esc(order.customer_email)} because you placed an order on our store.</p>
-  </div>
-</div></body></html>`;
-
+  const intro = reminder
+    ? P(`Hi <strong style="font-weight:600;">${esc(order.customer_name)}</strong>,`) +
+      P('This is a friendly reminder that payment for this order is still outstanding.') +
+      P('If you have already paid, please contact us so we can check your payment status. We will begin preparing your order once payment is confirmed.')
+    : P(`Hi <strong style="font-weight:600;">${esc(order.customer_name)}</strong>,`) +
+      P('Thank you for choosing Phenomebeauty.') +
+      P("We've received your order and it is currently awaiting payment confirmation. Once payment has been received, we'll begin preparing your order with care.");
+  const body = badge('Payment pending') + intro + orderBox(order) + deliveryBox(order) + giftBox(order) +
+    P('Thank you for making yourself a priority.', 'margin-top:8px;') + signatureHTML();
+  const html = frame({ title: subject, preheader: reminder ? 'Your order is still awaiting payment.' : 'We have your order. Payment is pending.',
+    heading: reminder ? 'A quick payment reminder.' : 'Order received.', body, email: order.customer_email });
   return { subject, html };
 }
 
-/* ── 2. payment_received (customer) ── branded, no admin BCC ───────────────── */
 function buildPaymentReceived(order: Record<string, any>): { subject: string; html: string } {
-  const orderNo  = shortId(order.id);
-  const delivery = deliveryLabel(order);
-  const items    = Array.isArray(order.items) ? order.items : [];
-  const paidAt   = order.paid_at ? formatDate(order.paid_at) : formatDate(order.created_at);
-
+  const orderNo = shortId(order.id);
+  const paidAt  = order.paid_at ? formatDate(order.paid_at) : formatDate(order.created_at);
   const subject = `Payment received — order #${orderNo} is being prepared`;
-
-  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${BASE_STYLE}</style></head>
-<body><div class="wrap">
-  <div class="header">
-    ${logoHTML()}
-    <div class="headline">Payment confirmed.</div>
-  </div>
-  <div class="body">
-
-    <div style="margin-bottom:20px">
-      <span class="badge badge-paid">Payment Confirmed</span>
-    </div>
-
-    <p style="font-size:15px;color:#b0a898;line-height:1.7;margin:0 0 24px">
-      Hi <strong style="color:#f5f0e8">${esc(order.customer_name)}</strong>,<br><br>
-      Your payment of <strong style="color:#b8a98a">${fmt(order.total_amount)}</strong> has been successfully received on ${paidAt}.<br><br>
-      ${order.delivery_method === 'digital'
-        ? `Your gift card is being emailed to ${esc(order.delivery_meta?.gift_card?.recipient_name || 'the recipient')} at ${esc(order.delivery_meta?.gift_card?.recipient_email || '')}. It usually arrives within a few minutes.`
-        : "We're now preparing your order and will have it on its way to you soon."}
-    </p>
-
-    <div class="section">
-      <div class="section-label">Your order details</div>
-      ${itemsHTML(items)}
-      <div style="margin-top:16px">${totalsHTML(order)}</div>
-    </div>
-
-    <div class="section">
-      <div class="section-label">Delivery</div>
-      <div class="detail" style="font-weight:600;color:#e8e4dc">${esc(delivery.method)}</div>
-      ${delivery.address ? `<div class="detail">${esc(delivery.address)}</div>` : ''}
-    </div>
-
-    ${order.is_gift && order.gift_message ? `
-    <div class="gift-box">
-      <div class="gift-label">Gift Message</div>
-      <div class="gift-msg">&ldquo;${esc(order.gift_message)}&rdquo;</div>
-    </div>` : ''}
-
-    ${order.delivery_method === 'digital' ? '' : `<p style="font-size:14px;color:#b0a898;line-height:1.7;margin:0 0 8px">
-      We'll send another update as soon as your order has been dispatched.
-    </p>`}
-
-    <p style="font-size:14px;color:#b0a898;line-height:1.7;margin:8px 0 0">
-      Questions? <a href="${WA_LINK}" style="color:#b8a98a">Chat with us on WhatsApp</a>.
-    </p>
-
-    ${signatureHTML()}
-
-  </div>
-  <div class="footer">
-    <p>PhenomeBeauty &mdash; <a href="${STORE_URL}">${STORE_URL}</a><br>
-    This email was sent to ${esc(order.customer_email)} because you placed an order on our store.</p>
-  </div>
-</div></body></html>`;
-
+  const digital = order.delivery_method === 'digital';
+  const next = digital
+    ? `Your gift card is being emailed to ${esc(order.delivery_meta?.gift_card?.recipient_name || 'the recipient')} at ${esc(order.delivery_meta?.gift_card?.recipient_email || '')}. It usually arrives within a few minutes.`
+    : "We're now preparing your order and will have it on its way to you soon.";
+  const updates = digital ? '' : P(order.delivery_method === 'locker'
+    ? "We'll email you when your order is on its way. <strong style=\"font-weight:600;\">The Courier Guy (Pudo)</strong> will also send you tracking updates and your <strong style=\"font-weight:600;\">collection PIN</strong> by SMS."
+    : "We'll email you when your order is on its way. <strong style=\"font-weight:600;\">The Courier Guy (Pudo)</strong> will also send you tracking and delivery updates by SMS.");
+  const body = badge('Payment confirmed') +
+    P(`Hi <strong style="font-weight:600;">${esc(order.customer_name)}</strong>,`) +
+    P(`Your payment of <strong style="font-weight:600;">${fmt(order.total_amount)}</strong> was received on ${paidAt}.`) +
+    P(next) + orderBox(order) + deliveryBox(order) + giftBox(order) + updates + signatureHTML();
+  const html = frame({ title: subject, preheader: `Payment of ${fmt(order.total_amount)} received.`, heading: 'Payment confirmed.', body, email: order.customer_email });
   return { subject, html };
 }
 
-/* ── 2b. payment_received (admin system notification) ──────────────────────── */
 function buildAdminPaymentNotification(order: Record<string, any>): { subject: string; html: string } {
   const orderNo  = shortId(order.id);
   const delivery = deliveryLabel(order);
@@ -339,111 +240,38 @@ function buildAdminPaymentNotification(order: Record<string, any>): { subject: s
 
 /* ── 3. status_update ── sent when admin marks dispatched or delivered ──────── */
 function buildStatusUpdate(order: Record<string, any>, status: string): { subject: string; html: string } {
-  const orderNo  = shortId(order.id);
-  const delivery = deliveryLabel(order);
-  const items    = Array.isArray(order.items) ? order.items : [];
-
+  const orderNo      = shortId(order.id);
   const isDispatched = status === 'dispatched';
   const isLocker     = order.delivery_method === 'locker';
-
-  const headline   = isDispatched ? 'Your order is on its way.' : 'Your order has been delivered.';
-  const badgeClass = isDispatched ? 'badge-onitsway'  : 'badge-delivered';
-  const badgeLabel = isDispatched ? 'On Its Way'      : 'Delivered';
-  const subject    = isDispatched
+  const subject = isDispatched
     ? `Your PhenomeBeauty order #${orderNo} is on its way`
     : `Your PhenomeBeauty order #${orderNo} has been delivered`;
+  const hi = P(`Hi <strong style="font-weight:600;">${esc(order.customer_name)}</strong>,`);
+  const strong = (t: string) => `<strong style="font-weight:600;">${t}</strong>`;
 
-  const introCopy = isDispatched
-    ? `Hi <strong style="color:#f5f0e8">${esc(order.customer_name)}</strong>,<br><br>
-       Your order is on its way.<br><br>
-       We've carefully packed your PhenomeBeauty order and it has been handed to <strong style="color:#f5f0e8">The Courier Guy (Pudo)</strong> for delivery.`
-    : `Hi <strong style="color:#f5f0e8">${esc(order.customer_name)}</strong>,<br><br>
-       Your order has been delivered.<br><br>
-       We hope you enjoy your PhenomeBeauty essentials and that they serve you well in the routines and rituals that help you feel your best.`;
-
-  const dispatchDeliveryNote = isDispatched ? (isLocker
-    ? `<div class="delivery-note">
-        <div class="delivery-note-label">Collecting your order</div>
-        <div class="delivery-note-copy">
-          Your parcel is heading to your chosen <strong>Pudo locker</strong>.<br><br>
-          The Courier Guy will send you a <strong>PIN code</strong> directly via SMS and email once your parcel arrives at the locker. You will need that PIN to open the locker and collect your order.<br><br>
-          Please collect your parcel within 36 hours of receiving the PIN.
-        </div>
-      </div>`
-    : `<div class="delivery-note">
-        <div class="delivery-note-label">Your delivery</div>
-        <div class="delivery-note-copy">
-          Your parcel is on its way to your door via <strong>The Courier Guy</strong>.<br><br>
-          Keep an eye on your phone — you will receive an SMS or email notification when your courier is on the way.
-        </div>
-      </div>`
+  const note = isDispatched ? (isLocker
+    ? box('Collecting your order',
+        P(`Your parcel is heading to your chosen ${strong('Pudo locker')}.`, 'font-size:15px;') +
+        P(`The Courier Guy will send you a ${strong('PIN code')} by SMS and email once your parcel arrives at the locker. You need that PIN to open the locker and collect your order.`, 'font-size:15px;') +
+        P('Please collect your parcel within 36 hours of receiving the PIN.', 'font-size:15px;margin:0;'))
+    : box('Your delivery',
+        P(`Your parcel is on its way to your door with ${strong('The Courier Guy')}.`, 'font-size:15px;') +
+        P('Keep an eye on your phone: you will get an SMS or email when your courier is on the way.', 'font-size:15px;margin:0;'))
   ) : '';
 
-  const outroDispatched = `
-    <p style="font-size:14px;color:#b0a898;line-height:1.7;margin:0 0 8px">
-      Thank you for choosing PhenomeBeauty.
-    </p>
-    <p style="font-size:14px;color:#b0a898;line-height:1.7;margin:8px 0 0">
-      Questions about your delivery? <a href="${WA_LINK}" style="color:#b8a98a">Contact us on WhatsApp</a>.
-    </p>`;
-
-  const outroDelivered = `
-    <p style="font-size:14px;color:#b0a898;line-height:1.7;margin:0 0 16px">
-      If there's anything we can help with,
-      <a href="${WA_LINK}" style="color:#b8a98a">Chat with us on WhatsApp</a>.
-    </p>
-    <p style="font-size:14px;color:#b0a898;line-height:1.7;margin:0 0 20px">
-      Thank you for making yourself a priority.
-    </p>
-    <div style="text-align:center;margin-top:8px">
-      <a href="${STORE_URL}/shop.html" class="cta-btn">Shop Again</a>
-    </div>`;
-
-  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${BASE_STYLE}</style></head>
-<body><div class="wrap">
-  <div class="header">
-    ${logoHTML()}
-    <div class="headline">${headline}</div>
-  </div>
-  <div class="body">
-
-    <div style="margin-bottom:20px">
-      <span class="badge ${badgeClass}">${badgeLabel}</span>
-    </div>
-
-    <p style="font-size:15px;color:#b0a898;line-height:1.7;margin:0 0 24px">${introCopy}</p>
-
-    ${dispatchDeliveryNote}
-
-    <div class="section">
-      <div class="section-label">Your order details</div>
-      ${itemsHTML(items)}
-      <div style="margin-top:16px">${totalsHTML(order)}</div>
-    </div>
-
-    <div class="section">
-      <div class="section-label">Delivery</div>
-      <div class="detail" style="font-weight:600;color:#e8e4dc">${esc(delivery.method)}</div>
-      ${delivery.address ? `<div class="detail">${esc(delivery.address)}</div>` : ''}
-    </div>
-
-    ${isDispatched ? outroDispatched : outroDelivered}
-
-    ${signatureHTML()}
-
-  </div>
-  <div class="footer">
-    <p>PhenomeBeauty &mdash; <a href="${STORE_URL}">${STORE_URL}</a><br>
-    This email was sent to ${esc(order.customer_email)} because you placed an order on our store.</p>
-  </div>
-</div></body></html>`;
-
+  const body = isDispatched
+    ? badge('On its way') + hi + P('Your order is on its way.') +
+      P(`We've carefully packed your Phenomebeauty order and it has been handed to ${strong('The Courier Guy (Pudo)')} for delivery.`) +
+      note + orderBox(order) + deliveryBox(order) + P('Thank you for choosing Phenomebeauty.', 'margin-top:8px;') + signatureHTML()
+    : badge('Delivered') + hi + P('Your order has been delivered.') +
+      P('We hope you enjoy your Phenomebeauty essentials and that they serve you well in the routines and rituals that help you feel your best.') +
+      orderBox(order) + P('Thank you for making yourself a priority.', 'margin-top:8px;') +
+      button('Shop again', `${STORE_URL}/shop.html`) + `<div style="height:16px;line-height:16px;">&nbsp;</div>` + signatureHTML();
+  const html = frame({ title: subject, preheader: isDispatched ? 'Your order has been handed to The Courier Guy.' : 'Your order has been delivered.',
+    heading: isDispatched ? 'Your order is on its way.' : 'Your order has been delivered.', body, email: order.customer_email });
   return { subject, html };
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
-   SEND VIA RESEND
-══════════════════════════════════════════════════════════════════════════════ */
 async function sendEmail(opts: {
   to: string;
   subject: string;
@@ -537,11 +365,7 @@ Deno.serve(async (req: Request) => {
           Date.now() - new Date(order.created_at).getTime() < 30 * 60 * 1000) {
         return new Response(JSON.stringify({ ok: true, skipped: true, reason: 'order_not_eligible_for_reminder' }), { status: 200 });
       }
-      const base = buildOrderPlaced(order);
-      const html = base.html
-        .replace('Order received.', 'A quick payment reminder.')
-        .replace("Thank you for choosing PhenomeBeauty.<br><br>\n      We've received your order and it is currently awaiting payment confirmation. Once payment has been received, we'll begin preparing your order with care.",
-          "This is a friendly reminder that payment for this order is still outstanding.<br><br>\n      If you have already paid, please contact us so we can check your payment status. We will begin preparing your order once payment is confirmed.");
+      const { html } = buildOrderPlaced(order, true);
       await sendEmail({ to: order.customer_email, subject: `Payment reminder: order #${shortId(order.id)} is still awaiting payment`, html });
 
     } else if (type === 'payment_received') {

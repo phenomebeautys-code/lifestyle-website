@@ -6,8 +6,9 @@
  * timeline. When the parcel is with Pudo the order moves to Dispatched, and when Pudo delivers it
  * the order moves to Delivered.
  *
- * Emails: Pudo itself texts the customer tracking updates and the collection PIN, so Dispatched is
- * recorded quietly. Only Delivered sends the shop's email (the last one the customer gets from us).
+ * Emails: moving to Dispatched sends the shop's "on its way" email and Delivered sends the
+ * "delivered" email (the last one from us), each once, the same emails as setting the status by
+ * hand. Pudo separately texts the customer its tracking updates and collection PIN.
  *
  * POST {}                  : check all open orders (scheduler secret or service role)
  * POST { order_id }        : check one order now (used by the admin "Refresh tracking" button)
@@ -30,7 +31,7 @@ function sameSecret(a: string, b: string) {
 }
 
 // Order statuses that send the shop's own email when Pudo moves the order there.
-const EMAIL_ON = new Set(['delivered']);
+const EMAIL_ON = new Set(['dispatched', 'delivered']);
 
 const ORDER_FIELDS = 'id, status, payment_status, cancelled_at, pudo_shipment_id, pudo_tracking_ref, pudo_status';
 

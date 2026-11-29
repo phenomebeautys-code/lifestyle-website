@@ -215,7 +215,7 @@
           ${booked && WAITING.includes(o.pudo_status || '') ? '<button class="btn btn-secondary ops-danger" id="pudoCancel">Cancel booking</button>' : ''}
         </div>
         <div id="pudoExtra"></div>
-        <div class="ops-hint">The order status follows Pudo: Dispatched once the parcel is with Pudo (no email from us, Pudo texts the customer), then Delivered, which sends our delivered email.</div>`;
+        <div class="ops-hint">The order status follows Pudo: Dispatched once the parcel is with Pudo, then Delivered. Each sends the customer our usual email once.</div>`;
     } else if (isPaid && !cancelled) {
       html += `
         <p class="ops-hint">Book this parcel with Pudo from your drop-off locker. You see the box and price first; nothing is charged until you confirm.</p>

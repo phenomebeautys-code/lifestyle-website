@@ -28,7 +28,7 @@ function pudoReply(b) {
       return { ok: true, shipment_id: '26093999', waybill: 'LD-TEST01', rate: 86.51, pin: '953360', status: 'deposit-pending' };
     case 'pudo_label': return { pdf: PDF, filename: 'pudo-' + b.kind + '.pdf' };
     case 'pudo_pin': return { pin: '953360' };
-    case 'pudo_refresh': pudo = { ...pudo, pudo_status: 'collection-assigned', pudo_checked_at: new Date().toISOString() }; return { ok: true, pudo_status: 'collection-assigned', moved: 'dispatched', emailed: null };
+    case 'pudo_refresh': pudo = { ...pudo, pudo_status: 'collection-assigned', pudo_checked_at: new Date().toISOString() }; return { ok: true, pudo_status: 'collection-assigned', moved: 'dispatched', emailed: true };
     case 'get_pudo_sender': return { pudo_sender: { terminal_id: 'CG1014', terminal_name: 'Golden Acre', name: 'PhenomeBeauty', email: 'shop@example.com', mobile_number: '0821234567' } };
     case 'save_pudo_sender': return { pudo_sender: b.pudo_sender };
     case 'pudo_account': return { transactions_ok: true, transactions: [], deliveries: [{ id: PAID.id, created_at: PAID.created_at, service: 'L2DXS - ECO', waybill: 'LD-TEST01', cost: 86.51, charged: 86.51 }], statement: null };
