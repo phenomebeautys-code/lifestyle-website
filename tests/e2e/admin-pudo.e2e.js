@@ -16,12 +16,13 @@ const PAID = { id: '4e8ea92c-bcc7-4e84-8435-8f583806d33a', created_at: '2026-11-
   subtotal: 200, delivery_fee: 86.51, total_amount: 286.51, payment_status: 'paid', paid_at: '2026-11-27T10:05:00Z', status: 'confirmed', tags: [], is_gift: true, gift_message: 'Enjoy!' };
 let pudo = { id: PAID.id, pudo_tracking_ref: null, pudo_shipment_id: null, pudo_status: null, pudo_service: null, pudo_rate: null, pudo_booked_at: null, pudo_checked_at: null };
 const calls = [];
+const sent = {};
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF').toString('base64');
 
 function pudoReply(b) {
   switch (b.action) {
     case 'pudo_order': return { order: pudo };
-    case 'pudo_preview': return { ok: true, preview: { box: 'XS', service: 'L2DXS - ECO', rate: 86.51, customer_paid: 86.51, free_delivery: false, from: 'Golden Acre (CG1014)', to: '1 Main Road, Claremont, Cape Town, 7708', recipient: 'Test Buyer', mobile: '+27712345678' } };
+    case 'pudo_preview': return { ok: true, preview: { box: 'XS', service: 'L2DXS - ECO', rate: 86.51, customer_paid: 86.51, free_delivery: false, from: `${b.drop_off_name} (${b.drop_off_id})`, to: '1 Main Road, Claremont, Cape Town, 7708', recipient: 'Test Buyer', mobile: '+27712345678' } };
     case 'pudo_book':
       if (b.expected_rate !== 86.51) return [409, { error: 'price changed' }];
       pudo = { ...pudo, pudo_shipment_id: '26093999', pudo_tracking_ref: 'LD-TEST01', pudo_status: 'deposit-pending', pudo_service: 'L2DXS - ECO', pudo_rate: 86.51, pudo_booked_at: new Date().toISOString() };
@@ -60,9 +61,16 @@ function adminReply(b) {
       const b = JSON.parse(route.request().postData() || '{}');
       const which = url.includes('pudo-admin') ? 'pudo' : 'admin';
       calls.push(`${which}:${b.action}`);
+      if (b.drop_off_id) sent[b.action] = b.drop_off_id;
       const r = which === 'pudo' ? pudoReply(b) : adminReply(b);
       const [status, body] = Array.isArray(r) ? r : [200, r];
       return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    }
+    if (url.includes('/functions/v1/pudo-locker-search')) {
+      calls.push('search:' + new URL(url).searchParams.get('q'));
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [
+        { id: 'RVM01777', name: 'Rosebank Mall Level 5 Parking', address: 'Cradock Ave', town: 'Rosebank', distance_km: 0.4 },
+        { id: 'CG1001', name: 'Sandton City', address: 'Rivonia Rd', town: 'Sandton', distance_km: 3.1 }] }) });
     }
     if (url.includes('/rest/v1/pudo_rates')) return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     return route.fulfill({ status: 200, body: '' });
@@ -96,15 +104,24 @@ function adminReply(b) {
   await page.screenshot({ path: path.join(OUT, 'pudo-1-unbooked.png'), fullPage: false });
   await page.click('#pudoPreviewBtn');
   await page.waitForSelector('#pudoConfirm');
+  check('last drop-off locker suggested and priced', (await page.locator('#pudoQuote').innerText()).includes('Golden Acre (CG1014)'));
+  await page.click('#pudoDropChange');
+  await page.fill('#pudoDropQ', 'Rosebank');
+  await page.click('#pudoDropFind');
+  await page.waitForSelector('.ops-locker');
+  check('locker search lists lockers', (await page.locator('.ops-locker').count()) === 2 && calls.includes('search:Rosebank'));
+  await page.locator('.ops-locker').first().click();
+  await page.waitForFunction(() => document.querySelector('#pudoQuote') && document.querySelector('#pudoQuote').innerText.includes('RVM01777'));
+  check('search closes once a locker is picked', !(await page.locator('#pudoDropSearch').isVisible()));
   const confirmText = await page.locator('#pudoPreview').innerText();
-  check('preview shows box, service, from, to and price before charging', ['XS', 'L2DXS - ECO', 'Golden Acre (CG1014)', 'Claremont', 'R86,51'].every(t => confirmText.includes(t)));
+  check('picked locker re-priced; preview shows box, service, drop-off, to and price', ['XS', 'L2DXS - ECO', 'Rosebank Mall Level 5 Parking (RVM01777)', 'Claremont', 'R86,51'].every(t => confirmText.includes(t)));
   check('nothing booked by the preview', !calls.includes('pudo:pudo_book'));
   await page.locator('#odPudo').screenshot({ path: path.join(OUT, 'pudo-2-confirm.png') });
   await page.click('#pudoConfirm');
   await page.waitForSelector('#pudoWaybill');
   const booked = await page.locator('#odPudo').innerText();
   check('after booking: waybill, status, charged vs paid shown', ['LD-TEST01', 'Booked, waiting for drop-off', 'R86,51'].every(t => booked.includes(t)));
-  check('booking sent with the confirmed price', calls.includes('pudo:pudo_book'));
+  check('booking sent with the confirmed price and the picked locker', calls.includes('pudo:pudo_book') && sent.pudo_book === 'RVM01777');
   await page.click('#pudoPin');
   await page.waitForSelector('.ops-pin');
   check('drop-off PIN shown on request', (await page.locator('.ops-pin').innerText()) === '953360');
@@ -121,8 +138,8 @@ function adminReply(b) {
   await page.evaluate(() => window.ShopAdminOrderDetail.closeOrderDetail());
   await page.click('.nav-item[data-page="settings"]');
   await page.evaluate(() => window.ShopAdminSettings && window.ShopAdminSettings.load());
-  await page.waitForFunction(() => document.getElementById('psTerminal').value === 'CG1014');
-  check('settings: drop-off locker loaded', true);
+  await page.waitForFunction(() => document.getElementById('psName').value === 'PhenomeBeauty');
+  check('settings: sender loaded; last drop-off shown; no fixed locker field', (await page.locator('#psSummary').innerText()).includes('Golden Acre (CG1014)') && !(await page.locator('#psTerminal').count()));
   await page.click('#psSave');
   await page.waitForTimeout(200);
   check('settings: save calls pudo-admin', calls.includes('pudo:save_pudo_sender'));

@@ -46,28 +46,22 @@
 
   /* ── Pudo sender (drop-off locker) and Pudo account ───────────────────── */
   function fillSender(s) {
-    if (!$('psTerminal')) return;
-    $('psTerminal').value = s.terminal_id || '';
-    $('psTerminalName').value = s.terminal_name || '';
+    if (!$('psName')) return;
     $('psName').value = s.name || '';
     $('psEmail').value = s.email || '';
     $('psMobile').value = s.mobile_number || '';
-    $('psSummary').textContent = s.terminal_id
-      ? `Parcels are booked from ${s.terminal_name ? s.terminal_name + ' (' + s.terminal_id + ')' : s.terminal_id}.`
-      : 'Not set yet. Add your drop-off locker to book parcels from an order.';
+    const last = s.terminal_id ? `Last drop-off locker: ${s.terminal_name ? s.terminal_name + ' (' + s.terminal_id + ')' : s.terminal_id}, suggested on the next booking.` : 'No parcels booked from the admin yet.';
+    $('psSummary').textContent = s.name ? last : 'Add your sender details to book parcels from an order.';
   }
 
   async function saveSender() {
-    const pudo_sender = {
-      terminal_id: $('psTerminal').value.trim(), terminal_name: $('psTerminalName').value.trim(),
-      name: $('psName').value.trim(), email: $('psEmail').value.trim(), mobile_number: $('psMobile').value.trim(),
-    };
-    if (!pudo_sender.terminal_id) { showToast('Enter your drop-off locker code.', true); return; }
+    const pudo_sender = { name: $('psName').value.trim(), email: $('psEmail').value.trim(), mobile_number: $('psMobile').value.trim() };
+    if (!pudo_sender.name || !pudo_sender.email || !pudo_sender.mobile_number) { showToast('Fill in the sender name, email and mobile.', true); return; }
     $('psSave').disabled = true;
     try {
       const data = await window.ShopAdminPudo.call('save_pudo_sender', { pudo_sender });
       fillSender(data.pudo_sender);
-      showToast('Pudo drop-off locker saved.');
+      showToast('Pudo sender details saved.');
     } catch (err) {
       showToast(err.message, true);
     } finally {

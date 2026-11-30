@@ -57,7 +57,8 @@ export function nextShopStatus(order, tracking) {
 
 const clean = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-/** The owner's drop-off locker and sender contact, saved in shop_settings 'pudo_sender'. */
+/** The sender contact, saved in shop_settings 'pudo_sender', plus the last drop-off locker used
+ *  (terminal_id / terminal_name), which the admin suggests on the next booking. */
 export function normaliseSender(v) {
   const s = v && typeof v === 'object' ? v : {};
   return {
@@ -69,12 +70,18 @@ export function normaliseSender(v) {
   };
 }
 
+/** Sender contact problems (the drop-off locker is chosen on each booking, not here). */
 export function senderProblem(s) {
-  if (!/^[A-Z0-9-]{2,20}$/.test(s.terminal_id)) return 'Set your drop-off locker in Settings → Pudo first.';
   if (!s.name) return 'Add the sender name in Settings → Pudo.';
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email)) return 'Add the sender email in Settings → Pudo.';
   if (!/^\+?\d{9,15}$/.test(s.mobile_number)) return 'Add the sender mobile number in Settings → Pudo.';
   return '';
+}
+
+/** A Pudo locker code as typed or picked, e.g. CG1014 or RVM00479; '' when not valid. */
+export function lockerCode(v) {
+  const c = typeof v === 'string' ? v.trim().toUpperCase() : '';
+  return /^[A-Z0-9-]{2,20}$/.test(c) ? c : '';
 }
 
 /** South African numbers to +27 form, which Pudo uses for its SMS notifications. */
@@ -109,10 +116,15 @@ export function deliveryAddress(order) {
   return null;
 }
 
-/** Builds the Pudo shipment request, or explains what is missing. */
-export function shipmentRequest(order, sender, box) {
+/**
+ * Builds the Pudo shipment request, or explains what is missing. The drop-off locker is the one
+ * chosen for this booking (any Pudo locker); without one, the last one used is taken.
+ */
+export function shipmentRequest(order, sender, box, dropOff) {
   const problem = senderProblem(sender);
   if (problem) return { ok: false, error: problem };
+  const terminal = lockerCode(dropOff) || lockerCode(sender.terminal_id);
+  if (!terminal) return { ok: false, error: 'Choose the locker where you will drop the parcel.' };
   const service = serviceCode(order.delivery_method, box);
   if (!service) return { ok: false, error: 'This order has no Pudo delivery method or box size.' };
   const delivery = deliveryAddress(order);
@@ -122,9 +134,9 @@ export function shipmentRequest(order, sender, box) {
   if (!clean(order.customer_name)) return { ok: false, error: 'The customer name is missing.' };
   const today = new Date().toISOString();
   return {
-    ok: true, service,
+    ok: true, service, terminal,
     body: {
-      collection_address: { terminal_id: sender.terminal_id },
+      collection_address: { terminal_id: terminal },
       collection_contact: { name: sender.name, email: sender.email, mobile_number: mobileForPudo(sender.mobile_number) },
       delivery_address: delivery,
       delivery_contact: { name: clean(order.customer_name, 120), email: clean(order.customer_email, 254), mobile_number: mobile },

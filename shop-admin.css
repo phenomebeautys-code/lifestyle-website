@@ -1065,6 +1065,11 @@ details.modal-images[open] .modal-images-summary::after { content: '-'; }
 .ops-kv dd { margin: 0; color: var(--text-soft); overflow-wrap: anywhere; }
 .ops-confirm { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 10px; border: 1px solid var(--glass-border); background: rgba(255,255,255,0.03); }
 .ops-pin { font-size: 1.1rem; letter-spacing: 0.12em; color: var(--accent-strong); }
+.ops-pudo-drop { display: inline-flex; flex-direction: column; gap: 2px; margin-right: auto; }
+.ops-lockers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.ops-locker { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--glass-border); background: rgba(255,255,255,0.03); color: var(--text-soft); font: inherit; font-size: 0.84rem; cursor: pointer; }
+.ops-locker:hover, .ops-locker:focus-visible { border-color: var(--accent-strong); outline: none; }
 .ops-pod { display: flex; gap: 8px; flex-wrap: wrap; }
 .ops-pod img { width: 120px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--glass-border); }
 .ops-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }

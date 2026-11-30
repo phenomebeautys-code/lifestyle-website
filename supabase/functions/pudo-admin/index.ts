@@ -4,7 +4,7 @@ import { logActivity, resolveAdmin } from '../_shared/admin-auth.ts';
 import { corsOrigin } from '../_shared/site-origin.ts';
 // @ts-ignore plain JS module shared with tests
 import {
-  canCancelBooking, normaliseSender, podLinks, pudoCall, pudoError, pudoLabel, rateFor, senderProblem,
+  canCancelBooking, lockerCode, normaliseSender, podLinks, pudoCall, pudoError, pudoLabel, rateFor, senderProblem,
   shipmentRequest, shippingItemsFromOrder, summariseTracking,
 } from '../_shared/pudo.mjs';
 
@@ -12,9 +12,11 @@ import {
  * pudo-admin: the admin's Pudo tools, kept apart from shop-admin so the main admin back end is untouched.
  *
  * Same sign-in as shop-admin (owner account token in `password`). Actions:
- *   get_pudo_sender / save_pudo_sender   drop-off locker and sender contact (shop_settings 'pudo_sender')
+ *   get_pudo_sender / save_pudo_sender   sender contact (shop_settings 'pudo_sender'), plus the last drop-off
+ *                                        locker used, suggested on the next booking
  *   pudo_order                           the Pudo fields of one order, for the order detail panel
- *   pudo_preview / pudo_book             box + live price, then book on the owner's confirmation
+ *   pudo_preview / pudo_book             box + live price, then book on the owner's confirmation; the drop-off
+ *                                        locker is chosen per booking (drop_off_id / drop_off_name), any Pudo locker
  *   pudo_cancel                          cancel a booking that is still waiting for drop-off
  *   pudo_label                           waybill or sticker PDF (fetched here, so the key stays server side)
  *   pudo_pin                             the locker drop-off PIN (stored in pudo_booking_pins, service only)
@@ -96,18 +98,16 @@ Deno.serve(async (req: Request) => {
   }
 
   if (action === 'save_pudo_sender') {
-    const sender = normaliseSender(body.pudo_sender);
+    const { data: prev } = await supabase.from('shop_settings').select('value').eq('key', 'pudo_sender').maybeSingle();
+    const before = normaliseSender(prev?.value);
+    // Contact details only; the last drop-off locker used is kept as it was.
+    const sender = { ...normaliseSender(body.pudo_sender), terminal_id: before.terminal_id, terminal_name: before.terminal_name };
     const problem = senderProblem(sender);
-    if (problem) return json({ error: problem.replace(' in Settings → Pudo', '').replace(' first', '') }, 400, cors);
-    // Check the locker code with Pudo: a price quote from it only works for a real locker.
-    const check = await pudoCall(PUDO_KEY, '/locker-rates-new', { method: 'POST', body: { collection_address: { terminal_id: sender.terminal_id }, delivery_address: { terminal_id: sender.terminal_id } } });
-    if (!check.ok || !Array.isArray(check.data?.rates) || !check.data.rates.length) {
-      return json({ error: `Pudo did not recognise locker ${sender.terminal_id}. Check the code on the locker or in the Pudo app.` }, 400, cors);
-    }
+    if (problem) return json({ error: problem.replace(' in Settings → Pudo', '') }, 400, cors);
     const { error } = await supabase.from('shop_settings')
       .upsert({ key: 'pudo_sender', value: sender, updated_at: new Date().toISOString(), updated_by: actor }, { onConflict: 'key' });
     if (error) return json({ error: error.message }, 500, cors);
-    await logActivity(supabase, actor, 'save_pudo_sender', 'setting', 'pudo_sender', { terminal_id: sender.terminal_id });
+    await logActivity(supabase, actor, 'save_pudo_sender', 'setting', 'pudo_sender', null);
     return json({ pudo_sender: sender }, 200, cors);
   }
 
@@ -133,15 +133,21 @@ Deno.serve(async (req: Request) => {
       const quote = await quoteRes.json().catch(() => null);
       if (!quoteRes.ok || !quote || quote.error) return json({ error: 'Could not work out the box size. Try again.' }, 503, cors);
       if (quote.oversized || !quote.box) return json({ error: 'This order does not fit one Pudo box. Book it in the Pudo portal as more than one parcel.' }, 409, cors);
-      const req = shipmentRequest(order, sender, quote.box);
+      // Any Pudo locker can be the drop-off: the one picked for this booking, else the last one used.
+      const pickedId = lockerCode(body.drop_off_id);
+      const req = shipmentRequest(order, sender, quote.box, pickedId);
       if (!req.ok) return json({ error: req.error }, 409, cors);
+      const dropName = pickedId ? cleanText(body.drop_off_name, 120) : (req.terminal === sender.terminal_id ? sender.terminal_name : '');
+      // Pudo prices the route from that locker, which also confirms the locker code is real.
       const rates = await pudoCall(PUDO_KEY, '/locker-rates-new', { method: 'POST', body: { collection_address: req.body.collection_address, delivery_address: req.body.delivery_address } });
       const rate = rateFor(rates.data?.rates, req.service);
-      if (!rates.ok || rate == null) return json({ error: rates.ok ? `Pudo has no ${req.service} price for this route.` : pudoError(rates) }, 502, cors);
+      if (!rates.ok || rate == null) {
+        return json({ error: rates.ok ? `Pudo has no ${req.service} price from locker ${req.terminal}. Choose another drop-off locker.` : `Pudo did not accept drop-off locker ${req.terminal}. Choose another locker. (${pudoError(rates)})` }, 502, cors);
+      }
       const meta = order.delivery_meta || {};
       const summary = {
         box: quote.box, service: req.service, rate, customer_paid: Number(order.delivery_fee || 0), free_delivery: meta.free_delivery === true,
-        from: sender.terminal_name ? `${sender.terminal_name} (${sender.terminal_id})` : sender.terminal_id,
+        from: dropName ? `${dropName} (${req.terminal})` : req.terminal, drop_off_id: req.terminal, drop_off_name: dropName,
         to: order.delivery_method === 'locker' ? `${meta.locker_name || 'Locker'} (${meta.locker_id})` : [meta.street, meta.suburb, meta.city, meta.postal].filter(Boolean).join(', '),
         recipient: order.customer_name, mobile: req.body.delivery_contact.mobile_number,
       };
@@ -179,8 +185,11 @@ Deno.serve(async (req: Request) => {
         pudo_service: req.service, pudo_rate: charged, pudo_booked_at: now.toISOString(), pudo_booking_lock: null, pudo_error: null,
       }).eq('id', order.id);
       if (shipment.pincode) await supabase.from('pudo_booking_pins').upsert({ order_id: order.id, shipment_id: shipmentId, pin: String(shipment.pincode).slice(0, 20) }, { onConflict: 'order_id' });
-      await addEvent(supabase, order.id, actor, 'tracking', `Booked with Pudo: ${req.service}, waybill ${waybill || shipmentId}, R${charged.toFixed(2)} from the Pudo balance.`, { shipment_id: shipmentId, waybill, service: req.service, rate: charged });
-      await logActivity(supabase, actor, 'pudo_book', 'order', order.id, { shipment_id: shipmentId, rate: charged });
+      await addEvent(supabase, order.id, actor, 'tracking', `Booked with Pudo: ${req.service}, waybill ${waybill || shipmentId}, drop-off at ${dropName ? dropName + ' (' + req.terminal + ')' : req.terminal}, R${charged.toFixed(2)} from the Pudo balance.`, { shipment_id: shipmentId, waybill, service: req.service, rate: charged });
+      await logActivity(supabase, actor, 'pudo_book', 'order', order.id, { shipment_id: shipmentId, rate: charged, drop_off: req.terminal });
+      // Remember this drop-off locker as the suggestion for the next booking.
+      await supabase.from('shop_settings').upsert({ key: 'pudo_sender', value: { ...sender, terminal_id: req.terminal, terminal_name: dropName },
+        updated_at: new Date().toISOString(), updated_by: actor }, { onConflict: 'key' });
       return json({ ok: true, shipment_id: shipmentId, waybill, rate: charged, pin: shipment.pincode ? String(shipment.pincode) : null, status: shipment.status || null }, 200, cors);
     }
 

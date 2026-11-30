@@ -72,7 +72,8 @@ const DOOR_ORDER = { ...LOCKER_ORDER, delivery_method: 'door', delivery_meta: { 
 test('sender settings: cleaned, and each missing piece is named', () => {
   assert.equal(SENDER.terminal_id, 'CG1014'); assert.equal(SENDER.email, 'shop@example.com'); assert.equal(SENDER.mobile_number, '0821234567');
   assert.equal(senderProblem(SENDER), '');
-  assert.match(senderProblem(normaliseSender({})), /drop-off locker/);
+  assert.match(senderProblem(normaliseSender({})), /sender name/);
+  assert.equal(senderProblem({ ...SENDER, terminal_id: '' }), ''); // the locker is chosen per booking
   assert.match(senderProblem({ ...SENDER, email: 'nope' }), /email/);
   assert.match(senderProblem({ ...SENDER, mobile_number: '12' }), /mobile/);
 });
@@ -104,7 +105,8 @@ test('shipment request for a locker order and a door order', () => {
 });
 
 test('shipment request refuses incomplete orders with a clear reason', () => {
-  assert.match(shipmentRequest(LOCKER_ORDER, normaliseSender({}), 'XS').error, /drop-off locker/);
+  assert.match(shipmentRequest(LOCKER_ORDER, normaliseSender({}), 'XS').error, /sender name/);
+  assert.match(shipmentRequest(LOCKER_ORDER, { ...SENDER, terminal_id: '' }, 'XS').error, /Choose the locker/);
   assert.match(shipmentRequest({ ...LOCKER_ORDER, customer_phone: '' }, SENDER, 'XS').error, /mobile/);
   assert.match(shipmentRequest({ ...LOCKER_ORDER, delivery_meta: {} }, SENDER, 'XS').error, /locker/);
   assert.match(shipmentRequest({ ...DOOR_ORDER, delivery_meta: {} }, SENDER, 'XS').error, /address/);
@@ -154,4 +156,16 @@ test('shipping items count packs as units, like checkout', () => {
 test('proof of delivery links: https only, deduplicated', () => {
   assert.deepEqual(podLinks([{ url: 'https://s3/a.jpg' }, 'https://s3/b.jpg', { nested: { u: 'https://s3/a.jpg' } }, 'http://x', 5]), ['https://s3/a.jpg', 'https://s3/b.jpg']);
   assert.deepEqual(podLinks([]), []);
+});
+
+import { lockerCode } from './pudo.mjs';
+test('drop-off locker: any locker per booking, else the last one used', () => {
+  assert.equal(lockerCode(' rvm01777 '), 'RVM01777');
+  assert.equal(lockerCode('bad code!'), '');
+  const chosen = shipmentRequest(LOCKER_ORDER, SENDER, 'XS', 'RVM01777');
+  assert.equal(chosen.terminal, 'RVM01777');
+  assert.deepEqual(chosen.body.collection_address, { terminal_id: 'RVM01777' });
+  const lastUsed = shipmentRequest(LOCKER_ORDER, SENDER, 'XS');
+  assert.equal(lastUsed.terminal, 'CG1014');
+  assert.equal(shipmentRequest(LOCKER_ORDER, SENDER, 'XS', 'bad code!').terminal, 'CG1014');
 });

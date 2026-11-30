@@ -218,7 +218,7 @@
         <div class="ops-hint">The order status follows Pudo: Dispatched once the parcel is with Pudo, then Delivered. Each sends the customer our usual email once.</div>`;
     } else if (isPaid && !cancelled) {
       html += `
-        <p class="ops-hint">Book this parcel with Pudo from your drop-off locker. You see the box and price first; nothing is charged until you confirm.</p>
+        <p class="ops-hint">Book this parcel with Pudo. Choose any locker to drop it at; you see the box and price first, and nothing is charged until you confirm.</p>
         <div class="ops-row ops-wrap"><button class="btn btn-primary" id="pudoPreviewBtn">Book with Pudo</button></div>
         <div id="pudoPreview"></div>`;
     } else {
@@ -255,16 +255,66 @@
       } catch (err) { showToast(err.message, true); busy(false); }
     };
 
+    /* Book with Pudo: pick the drop-off locker (any Pudo locker; the last one used is suggested),
+       see the box and price, then confirm. */
     if ($('pudoPreviewBtn')) $('pudoPreviewBtn').onclick = async () => {
       const out = $('pudoPreview');
-      out.innerHTML = '<p class="ops-hint"><span class="spinner"></span> Getting the box size and Pudo price…</p>';
+      let drop = null;
       try {
-        const { preview: p } = await act('pudo_preview');
-        out.innerHTML = `
-          <div class="ops-confirm">
+        const { pudo_sender: s } = await callPudo('get_pudo_sender');
+        if (s && s.terminal_id) drop = { id: s.terminal_id, name: s.terminal_name || '' };
+      } catch { /* no suggestion: the owner picks one */ }
+      out.innerHTML = `
+        <div class="ops-confirm">
+          <div class="ops-label">Drop-off locker</div>
+          <div class="ops-row ops-wrap" id="pudoDropRow"></div>
+          <div id="pudoDropSearch" class="ops-block" style="display:none">
+            <div class="ops-row">
+              <input class="field-input" id="pudoDropQ" placeholder="Suburb, mall or address" autocomplete="off" />
+              <button class="btn btn-secondary" id="pudoDropFind">Search</button>
+            </div>
+            <div class="ops-row ops-wrap"><button class="btn btn-secondary" id="pudoDropNear">Lockers near me</button></div>
+            <ul class="ops-lockers" id="pudoDropList"></ul>
+          </div>
+          <div id="pudoQuote"></div>
+        </div>`;
+      const showDrop = () => {
+        $('pudoDropRow').innerHTML = drop
+          ? `<span class="ops-pudo-drop"><strong>${esc(drop.name || 'Locker')}</strong> <span class="ops-hint">${esc(drop.id)}</span></span><button class="btn btn-secondary" id="pudoDropChange">Change</button>`
+          : '<span class="ops-hint">Choose the locker where you will drop this parcel.</span>';
+        if ($('pudoDropChange')) $('pudoDropChange').onclick = () => { $('pudoDropSearch').style.display = ''; $('pudoDropQ').focus(); };
+        $('pudoDropSearch').style.display = drop ? 'none' : '';
+      };
+      const search = async params => {
+        const list = $('pudoDropList');
+        list.innerHTML = '<li class="ops-hint"><span class="spinner"></span> Finding lockers…</li>';
+        try {
+          const res = await fetch(`${window.ShopAdmin.SUPA_URL}/functions/v1/pudo-locker-search?${new URLSearchParams(params)}`,
+            { headers: { apikey: window.ShopAdmin.SUPA_ANON, Authorization: `Bearer ${window.ShopAdmin.SUPA_ANON}` } });
+          const data = await res.json().catch(() => ({}));
+          const found = Array.isArray(data.results) ? data.results.filter(l => l.id) : [];
+          list.innerHTML = found.length ? found.map((l, i) => `
+            <li><button type="button" class="ops-locker" data-i="${i}">
+              <strong>${esc(l.name)}</strong> <span class="ops-hint">${esc(l.id)}${l.distance_km != null ? ' · ' + l.distance_km + ' km' : ''}</span>
+              <span class="ops-hint">${esc([l.address, l.town].filter(Boolean).join(', '))}</span>
+            </button></li>`).join('') : `<li class="ops-hint">${esc(data.error || 'No lockers found there. Try another suburb.')}</li>`;
+          list.querySelectorAll('.ops-locker').forEach(btn => { btn.onclick = () => {
+            const l = found[Number(btn.dataset.i)];
+            drop = { id: l.id, name: l.name };
+            showDrop(); quote();
+          }; });
+        } catch { list.innerHTML = '<li class="ops-hint">Could not search lockers just now. Try again.</li>'; }
+      };
+      const quote = async () => {
+        const q = $('pudoQuote');
+        if (!drop) { q.innerHTML = ''; return; }
+        q.innerHTML = '<p class="ops-hint"><span class="spinner"></span> Getting the box size and Pudo price…</p>';
+        try {
+          const { preview: p } = await act('pudo_preview', { drop_off_id: drop.id, drop_off_name: drop.name });
+          q.innerHTML = `
             <dl class="ops-kv">
               <dt>Box</dt><dd>${esc(p.box)} · ${esc(p.service)}</dd>
-              <dt>From</dt><dd>${esc(p.from)}</dd>
+              <dt>Drop off at</dt><dd>${esc(p.from)}</dd>
               <dt>To</dt><dd>${esc(p.to)}</dd>
               <dt>Recipient</dt><dd>${esc(p.recipient)} · ${esc(p.mobile)}</dd>
               <dt>Pudo price</dt><dd><strong>${money(p.rate)}</strong> <span class="ops-hint">(customer paid ${p.free_delivery ? 'R0, free delivery' : money(p.customer_paid)})</span></dd>
@@ -272,20 +322,30 @@
             <div class="ops-row ops-wrap">
               <button class="btn btn-primary" id="pudoConfirm">Confirm booking · ${money(p.rate)} from the Pudo balance</button>
               <button class="btn btn-secondary" id="pudoBack">Not now</button>
-            </div>
-          </div>`;
-        $('pudoBack').onclick = () => { out.innerHTML = ''; };
-        $('pudoConfirm').onclick = async () => {
-          try {
-            const r = await act('pudo_book', { expected_rate: p.rate });
-            patchOrder(o.id, { pudo_shipment_id: r.shipment_id, pudo_tracking_ref: r.waybill, pudo_status: r.status || 'submitted', pudo_rate: r.rate, pudo_service: p.service, pudo_booked_at: new Date().toISOString() });
-            showToast(`Booked with Pudo. Waybill ${r.waybill || r.shipment_id}.${r.pin ? ' Drop-off PIN ' + r.pin + '.' : ''}`);
-            window.ShopAdminOrderDetail.openOrderDetail(o.id);
-          } catch (err) { showToast(err.message, true); }
-        };
-      } catch (err) {
-        out.innerHTML = `<div class="ops-alert ops-alert--soft">${esc(err.message)}</div>`;
-      }
+            </div>`;
+          $('pudoBack').onclick = () => { out.innerHTML = ''; };
+          $('pudoConfirm').onclick = async () => {
+            try {
+              const r = await act('pudo_book', { expected_rate: p.rate, drop_off_id: drop.id, drop_off_name: drop.name });
+              patchOrder(o.id, { pudo_shipment_id: r.shipment_id, pudo_tracking_ref: r.waybill, pudo_status: r.status || 'submitted', pudo_rate: r.rate, pudo_service: p.service, pudo_booked_at: new Date().toISOString() });
+              showToast(`Booked with Pudo. Waybill ${r.waybill || r.shipment_id}. Drop it at ${drop.name || drop.id}.${r.pin ? ' Drop-off PIN ' + r.pin + '.' : ''}`);
+              window.ShopAdminOrderDetail.openOrderDetail(o.id);
+            } catch (err) { showToast(err.message, true); }
+          };
+        } catch (err) {
+          q.innerHTML = `<div class="ops-alert ops-alert--soft">${esc(err.message)}</div>`;
+        }
+      };
+      showDrop();
+      $('pudoDropFind').onclick = () => { const v = $('pudoDropQ').value.trim(); if (v) search({ q: v }); else showToast('Type a suburb, mall or address.', true); };
+      $('pudoDropQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('pudoDropFind').click(); } };
+      $('pudoDropNear').onclick = () => {
+        if (!navigator.geolocation) { showToast('This device cannot share its location. Search by suburb instead.', true); return; }
+        navigator.geolocation.getCurrentPosition(
+          pos => search({ lat: pos.coords.latitude.toFixed(5), lng: pos.coords.longitude.toFixed(5) }),
+          () => showToast('Location not available. Search by suburb instead.', true), { timeout: 10000 });
+      };
+      quote();
     };
 
     const label = kind => async () => {
