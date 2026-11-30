@@ -189,7 +189,7 @@
   function makeStatusSelect(o, statusBadge) {
     const sel = document.createElement('select');
     sel.className = 'status-select';
-    ['pending', 'processing', 'dispatched', 'delivered'].forEach(v => {
+    ['pending', 'confirmed', 'processing', 'dispatched', 'delivered'].forEach(v => {
       const opt = document.createElement('option');
       opt.value = v;
       opt.textContent = STATUS_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1));

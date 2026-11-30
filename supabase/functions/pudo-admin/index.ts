@@ -184,6 +184,18 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, shipment_id: shipmentId, waybill, rate: charged, pin: shipment.pincode ? String(shipment.pincode) : null, status: shipment.status || null }, 200, cors);
     }
 
+    // Tracking works for a booking made here or a waybill typed in by hand.
+    if (action === 'pudo_refresh') {
+      if (!order.pudo_shipment_id && !order.pudo_tracking_ref) return json({ error: 'Add the Pudo waybill first.' }, 409, cors);
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/pudo-tracking-sync`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SUPABASE_SERVICE}` },
+        body: JSON.stringify({ order_id: order.id }),
+      });
+      const out = await res.json().catch(() => null);
+      if (!res.ok || !out?.ok) return json({ error: out?.reason || 'Could not check Pudo just now. Try again.' }, 502, cors);
+      return json(out, 200, cors);
+    }
+
     if (!order.pudo_shipment_id) return json({ error: 'This order has no Pudo shipment yet.' }, 409, cors);
 
     if (action === 'pudo_pin') {
@@ -211,16 +223,6 @@ Deno.serve(async (req: Request) => {
       const label = await pudoLabel(PUDO_KEY, kind, order.pudo_shipment_id);
       if (!label.ok) return json({ error: label.error }, 502, cors);
       return json({ pdf: label.pdfBase64, filename: `pudo-${kind}-${order.pudo_tracking_ref || order.pudo_shipment_id}.pdf` }, 200, cors);
-    }
-
-    if (action === 'pudo_refresh') {
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/pudo-tracking-sync`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SUPABASE_SERVICE}` },
-        body: JSON.stringify({ order_id: order.id }),
-      });
-      const out = await res.json().catch(() => null);
-      if (!res.ok || !out?.ok) return json({ error: out?.reason || 'Could not check Pudo just now. Try again.' }, 502, cors);
-      return json(out, 200, cors);
     }
 
     if (action === 'pudo_pod') {

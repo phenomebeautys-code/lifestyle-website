@@ -71,6 +71,7 @@ Object.defineProperties(window.ShopAdmin, {
 
 const BADGE_MAP = {
   pending: 'badge-unpaid',
+  confirmed: 'badge-paid',
   processing: 'badge-processing',
   dispatched: 'badge-dispatched',
   delivered: 'badge-delivered',
@@ -79,6 +80,7 @@ const BADGE_MAP = {
 
 const STATUS_LABELS = {
   pending: 'Payment Pending',
+  confirmed: 'Paid',
   processing: 'Processing',
   dispatched: 'Dispatched',
   delivered: 'Delivered',

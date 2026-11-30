@@ -123,7 +123,7 @@
 
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px">
         <select id="odStatusSelect" class="status-select" style="flex:1;min-width:140px">
-          ${['pending','processing','dispatched','delivered'].map(v =>
+          ${['pending','confirmed','processing','dispatched','delivered'].map(v =>
             `<option value="${v}"${o.status === v ? ' selected' : ''}>${STATUS_LABELS[v] || (v.charAt(0).toUpperCase()+v.slice(1))}</option>`
           ).join('')}
         </select>
