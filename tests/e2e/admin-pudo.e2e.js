@@ -156,6 +156,13 @@ function adminReply(b) {
   check('phone: no sideways scrolling', overflow <= 1);
   await page.locator('#odPudo').screenshot({ path: path.join(OUT, 'pudo-5-phone.png') });
 
+  // ── "Open order in admin" link from the new-order email ──
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('http://localhost:8123/shop-admin.html?order=' + PAID.id);
+  await page.evaluate(o => enterAdmin('a.b.c', [o]), PAID);
+  await page.waitForSelector('#orderDetailModal #odPudo');
+  check('?order= link opens that order and is removed from the address', (await page.locator('#orderDetailModal').isVisible()) && !page.url().includes('order='));
+
   check('no page errors', errors.length === 0);
   console.log(results.join('\n'));
   if (errors.length) console.log('ERRORS:\n' + errors.join('\n'));

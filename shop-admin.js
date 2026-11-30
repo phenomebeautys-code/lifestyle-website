@@ -408,6 +408,7 @@ function enterAdmin(credential, orders) {
   updateOrdersBadge();
 
   startPolling();
+  openLinkedOrder();
 
   window.ShopAdminAccount.whoami().then(me => {
     document.getElementById('sidebarUser').textContent = window.ShopAdminAccount.signedInLabel();
@@ -416,6 +417,18 @@ function enterAdmin(credential, orders) {
       showToast('Set up the owner account under Account. The shared password stops working once it exists.');
     }
   }).catch(() => { /* the account page shows the error */ });
+}
+
+/** ?order=<id> (the "Open order in admin" button in the new-order email) opens that order once signed in. */
+function openLinkedOrder() {
+  const params = new URLSearchParams(location.search);
+  const id = params.get('order');
+  if (!id) return;
+  params.delete('order');
+  const rest = params.toString();
+  window.history.replaceState({}, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+  if (allOrders.some(o => o.id === id) && window.ShopAdminOrderDetail) window.ShopAdminOrderDetail.openOrderDetail(id);
+  else showToast('That order could not be found. It may have been removed.', true);
 }
 
 /** Signs back in after a reload or a password reset, using this tab's saved session. */

@@ -131,7 +131,7 @@ function signatureHTML(): string {
 }
 
 /** The shared frame: logo and wordmark, blush card, black footer. Same as the marketing emails. */
-function frame(opts: { title: string; preheader: string; heading: string; body: string; email: string }): string {
+function frame(opts: { title: string; preheader: string; heading: string; body: string; email: string; footerNote?: string }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet"><title>${esc(opts.title)}</title>
 <style>@media (max-width:600px){.pb-card{padding:32px 22px 28px !important;border-radius:32px 32px 0 0 !important}.pb-foot{padding:24px 22px !important;border-radius:0 0 32px 32px !important}.pb-h1{font-size:26px !important}.pb-word{font-size:28px !important}}</style></head>
 <body bgcolor="${T.cream}" style="margin:0;padding:0;background:${T.cream};font-family:${SANS};color:${T.ink};">
@@ -151,7 +151,7 @@ function frame(opts: { title: string; preheader: string; heading: string; body: 
     <tr><td class="pb-foot" bgcolor="${T.ink}" style="background:${T.ink};border-radius:0 0 48px 48px;padding:28px 32px;color:${T.cream};font-size:13px;line-height:1.6;">
       <p style="margin:0 0 6px;font-weight:600;">Phenomebeauty</p>
       <p style="margin:0 0 12px;opacity:0.8;">Questions? WhatsApp <a href="${WA_LINK}" style="color:${T.cream};text-decoration:none;">+27 74 511 5725</a> &middot; <a href="${STORE_URL}" style="color:${T.cream};text-decoration:none;">phenomebeauty.co.za</a></p>
-      <p style="margin:0;opacity:0.7;font-size:12px;">This email was sent to ${esc(opts.email)} because you placed an order with Phenomebeauty.</p>
+      <p style="margin:0;opacity:0.7;font-size:12px;">${opts.footerNote ? esc(opts.footerNote) : `This email was sent to ${esc(opts.email)} because you placed an order with Phenomebeauty.`}</p>
     </td></tr>
   </table>
 </td></tr></table></body></html>`;
@@ -193,48 +193,39 @@ function buildPaymentReceived(order: Record<string, any>): { subject: string; ht
   return { subject, html };
 }
 
+/** New paid order, for the shop. Subject in the same pattern as the NextSlot booking emails. */
 function buildAdminPaymentNotification(order: Record<string, any>): { subject: string; html: string } {
-  const orderNo  = shortId(order.id);
-  const delivery = deliveryLabel(order);
-  const items    = Array.isArray(order.items) ? order.items : [];
-  const paidAt   = order.paid_at ? formatDate(order.paid_at) : formatDate(order.created_at);
-
-  const subject = `[NEW ORDER] #${orderNo} — ${esc(order.customer_name)} — ${fmt(order.total_amount)}`;
-
-  const itemLines = items.map((i: any) =>
-    `${i.qty}x ${i.name}${i.variant ? ' (' + i.variant + ')' : ''}${i.size ? ' [' + i.size + ']' : ''} — ${fmt(i.price * i.qty)}`
-  ).join('<br>');
-
-  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <style>
-    body { margin:0; padding:0; background:#ffffff; font-family:Arial,sans-serif; color:#1a1a1a; }
-    .wrap { max-width:600px; margin:0 auto; padding:32px 24px; }
-    h2 { font-size:18px; font-weight:700; margin:0 0 20px; color:#1a1a1a; }
-    table { width:100%; border-collapse:collapse; font-size:14px; }
-    td { padding:8px 0; border-bottom:1px solid #eeeeee; vertical-align:top; }
-    td:first-child { font-weight:700; width:160px; color:#555555; }
-    .total { font-size:16px; font-weight:700; color:#1a1a1a; }
-  </style>
-  </head>
-<body><div class="wrap">
-  <h2>New paid order — #${orderNo}</h2>
-  <table>
-    <tr><td>Customer</td><td>${esc(order.customer_name)}</td></tr>
-    <tr><td>Email</td><td>${esc(order.customer_email)}</td></tr>
-    <tr><td>Phone</td><td>${esc(order.customer_phone || '—')}</td></tr>
-    <tr><td>Paid on</td><td>${paidAt}</td></tr>
-    <tr><td>Delivery</td><td>${esc(delivery.method)}${delivery.address ? '<br>' + esc(delivery.address) : ''}</td></tr>
-    <tr><td>Items</td><td>${itemLines || '—'}</td></tr>
-    ${order.subtotal   != null ? `<tr><td>Subtotal</td><td>${fmt(order.subtotal)}</td></tr>` : ''}
-    ${hasDiscount(order) ? `<tr><td>Discount</td><td>&minus;${fmt(order.discount_amount)}${order.discount_code ? ' (code ' + esc(order.discount_code) + ')' : ''}</td></tr>` : ''}
-    ${order.delivery_fee != null && order.delivery_method !== 'digital' ? `<tr><td>Delivery fee</td><td>${deliveryText(order)}</td></tr>` : ''}
-    ${Number(order.gift_card_amount || 0) > 0 ? `<tr><td>Gift card</td><td>&minus;${fmt(order.gift_card_amount)}</td></tr>` : ''}
-    <tr><td>Total</td><td class="total">${fmt(order.total_amount)}</td></tr>
-    ${order.is_gift ? `<tr><td>Gift order</td><td>${order.gift_message ? '&ldquo;' + esc(order.gift_message) + '&rdquo;' : 'Yes (no message)'}</td></tr>` : ''}
-    ${order.notes ? `<tr><td>Notes</td><td>${esc(order.notes)}</td></tr>` : ''}
-  </table>
-</div></body></html>`;
-
+  const orderNo = shortId(order.id);
+  const paidAt  = order.paid_at ? new Date(order.paid_at).toLocaleString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Johannesburg' }) : formatDate(order.created_at);
+  const method  = order.delivery_method === 'locker' ? 'locker delivery' : order.delivery_method === 'digital' ? 'gift card by email' : 'door delivery';
+  const subject = `New Order - Paid ${fmt(order.total_amount)} — ${order.customer_name || 'Customer'}, ${method}`;
+  const meta = order.delivery_meta || {};
+  const phone = String(order.customer_phone || '').replace(/[^\d+]/g, '');
+  const intl = /^0\d{9}$/.test(phone) ? '27' + phone.slice(1) : phone.replace(/^\+/, '');
+  const link = (href: string, text: string) => `<a href="${esc(href)}" style="color:${T.ink};text-decoration:underline;">${esc(text)}</a>`;
+  const row = (label: string, value: string) => `<tr><td style="padding:5px 12px 5px 0;font-size:13px;color:${T.muted};vertical-align:top;white-space:nowrap;">${label}</td><td style="padding:5px 0;font-size:15px;line-height:1.45;vertical-align:top;">${value}</td></tr>`;
+  const customer = `<table role="presentation" cellpadding="0" cellspacing="0">
+    ${row('Name', `<strong style="font-weight:600;">${esc(order.customer_name)}</strong>`)}
+    ${phone ? row('Phone', `${link('tel:' + phone, order.customer_phone)}${intl ? ' &middot; ' + link('https://wa.me/' + intl, 'WhatsApp') : ''}`) : ''}
+    ${order.customer_email ? row('Email', link('mailto:' + order.customer_email, order.customer_email)) : ''}
+  </table>`;
+  const d = deliveryLabel(order);
+  const delivery = `<div style="font-size:15px;font-weight:600;">${esc(d.method)}</div>
+    ${d.address ? `<div style="font-size:14px;color:${T.muted};margin-top:4px;line-height:1.5;">${esc(d.address)}</div>` : ''}
+    ${order.delivery_method === 'locker' && meta.locker_id ? `<div style="font-size:13px;color:${T.muted};margin-top:4px;">Locker code ${esc(meta.locker_id)}</div>` : ''}
+    ${meta.special_instructions ? `<div style="font-size:14px;margin-top:8px;line-height:1.5;"><strong style="font-weight:600;">Instructions:</strong> ${esc(meta.special_instructions)}</div>` : ''}`;
+  const notes = order.notes ? box('Customer note', `<div style="font-size:15px;line-height:1.6;">${esc(order.notes)}</div>`) : '';
+  const body = badge('Paid') +
+    P(`<strong style="font-weight:600;">${esc(order.customer_name)}</strong> paid <strong style="font-weight:600;">${fmt(order.total_amount)}</strong> on ${esc(paidAt)}.`) +
+    orderBox(order) + giftBox(order) + box('Customer', customer) + box('Delivery', delivery) + notes +
+    button('Open order in admin', `${STORE_URL}/shop-admin.html?order=${encodeURIComponent(order.id)}`) +
+    `<div style="height:8px;line-height:8px;">&nbsp;</div>`;
+  const html = frame({
+    title: subject,
+    preheader: `${fmt(order.total_amount)} paid · ${(Array.isArray(order.items) ? order.items : []).map((i: any) => `${i.qty}× ${i.name}`).join(', ')}`.slice(0, 140),
+    heading: `New order #${orderNo}`, body, email: ADMIN_EMAIL,
+    footerNote: 'Sent to the shop because a customer paid for an order. Reply to this email to reach the customer.',
+  });
   return { subject, html };
 }
 
@@ -276,6 +267,7 @@ async function sendEmail(opts: {
   to: string;
   subject: string;
   html: string;
+  replyTo?: string;
 }): Promise<void> {
   const apiKey = Deno.env.get('RESEND_API_KEY');
   if (!apiKey) {
@@ -288,7 +280,7 @@ async function sendEmail(opts: {
     to:       [opts.to],
     subject:  opts.subject,
     html:     opts.html,
-    reply_to: 'orders@phenomebeauty.co.za',
+    reply_to: opts.replyTo || 'orders@phenomebeauty.co.za',
   };
 
   const res = await fetch(RESEND_API, {
@@ -396,7 +388,7 @@ Deno.serve(async (req: Request) => {
       let adminEmailError: string | null = null;
       try {
         const { subject: adminSubject, html: adminHtml } = buildAdminPaymentNotification(order);
-        await sendEmail({ to: ADMIN_EMAIL, subject: adminSubject, html: adminHtml });
+        await sendEmail({ to: ADMIN_EMAIL, subject: adminSubject, html: adminHtml, replyTo: order.customer_email || undefined });
         adminEmailSent = true;
       } catch (sendErr) {
         adminEmailError = String(sendErr);

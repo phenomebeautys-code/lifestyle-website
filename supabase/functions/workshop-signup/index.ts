@@ -90,7 +90,7 @@ function shell(preheader: string, heading: string, inner: string): string {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
     <tr><td style="padding:0 8px 20px;">
       <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-        <td style="vertical-align:middle;"><img src="https://iili.io/fpiAjBj.jpg" width="64" height="64" alt="Phenomebeauty logo" style="display:block;width:64px;height:64px;border-radius:50%;border:0;"></td>
+        <td style="vertical-align:middle;"><img src="https://www.phenomebeauty.co.za/assets/brand/pb-logo-email.png" width="64" height="64" alt="Phenomebeauty logo" style="display:block;width:64px;height:64px;border-radius:50%;border:0;"></td>
         <td style="vertical-align:middle;padding-left:16px;font-family:'Abril Fatface',Georgia,'Times New Roman',serif;font-size:34px;line-height:1;color:${TOKEN.ink};">Phenomebeauty</td>
       </tr></table>
     </td></tr>
@@ -194,7 +194,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // Team first: this is the message that matters most.
     await sendEmail(
       TEAM_EMAIL,
-      `Waitlist: ${fullName}`,
+      `New Waitlist - Waxing workshop — ${fullName}`,
       shell(
         `${fullName} has joined the waxing workshop waitlist`,
         'New waitlist entry',
