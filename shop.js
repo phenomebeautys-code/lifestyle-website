@@ -336,7 +336,7 @@ function addToCartFromDetail(pid) {
   const p = findProduct(pid);
   if (!p || !panel) return;
 
-  const variantEl = panel.querySelector('.pdp-thumb-col.active');
+  const variantEl = panel.querySelector('.pdp-thumb-col.active') || panel.querySelector('.v-pill.active');
   const sizeEl    = panel.querySelector('.s-pill.active');
   const variant   = variantEl?.dataset.variant || '';
   const sizeName  = sizeEl?.dataset.size       || '';
@@ -505,7 +505,9 @@ function openProductDetail(pid) {
     variantHTML = `<div class="pdp-option-group"><div class="pdp-option-label">Variant</div><div class="pill-group">${pills}</div></div>`;
   }
 
-  const catHTML  = p.category ? `<div class="pdp-category">${p.category}</div>` : '';
+  /* A collection product is labelled by its collection, so the two ranges never read as one. */
+  const catLabel = COLLECTIONS.find(c => c.key === p.collection)?.label || p.category;
+  const catHTML  = catLabel ? `<div class="pdp-category">${catLabel}</div>` : '';
   const descHTML = renderDescription(p);
 
   const heroIsActive    = heroVariantIdx >= 0;
@@ -518,6 +520,21 @@ function openProductDetail(pid) {
   const defaultVariantInStock = !defaultVariantObj || defaultVariantObj.in_stock !== false;
   const atcAvailable = available && defaultVariantInStock;
 
+  const perks      = kitPerks(p);
+  const saving     = kitSaving(p);
+  const perksHTML  = RITUAL_KITS[pid]
+    ? `<p class="pdp-perks"><strong>Bundle &amp; Save</strong>${perks.length ? ' &middot; ' + perks.map(esc).join(' &middot; ') : ''}${saving ? `<br>The two jars bought separately: R${(minPrice(p) + saving).toFixed(2)}.` : ''}</p>`
+    : '';
+  /* A low-pressure way to ask first, or to hear about a product that is not on sale yet. */
+  const askText    = available ? `Hi, I have a question about ${p.name}.` : `Hi, please tell me when ${p.name} is available.`;
+  const askHTML    = `<p class="pdp-ask"><a class="link" href="https://wa.me/27745115725?text=${encodeURIComponent(askText)}" target="_blank" rel="noopener noreferrer">${available ? 'Not sure? Ask us on WhatsApp' : 'Tell me when it is here'}</a></p>`
+    + (available ? '<p class="pdp-trust">Secure checkout by Yoco. Delivery calculated at checkout.</p>' : '');
+  const inCollection = COLLECTIONS.find(c => c.key === p.collection);
+  const storyHTML  = inCollection ? `<a class="link-go pdp-story" href="${inCollection.story}">Discover the story</a>` : '';
+  const deliveryHTML = inCollection
+    ? `<div class="pdp-delivery" id="pdpDelivery"${atcAvailable ? '' : ' hidden'}><strong>Get it by ${getItByDate()}.</strong><span>Hand-packed with care and made in small batches. Your order will arrive within 7 days.</span></div>`
+    : '';
+
   inner.innerHTML = `
     <div class="pdp-scroll-area">
       <div class="${imageBlockClass}">
@@ -528,12 +545,16 @@ function openProductDetail(pid) {
         ${catHTML}
         <h2 class="pdp-name">${p.name || 'Product'}</h2>
         ${noteHTML}
+        ${perksHTML}
         ${descHTML}
         ${variantHTML}
         ${sizeHTML}
+        ${askHTML}
+        ${storyHTML}
         <div class="pdp-spacer"></div>
       </div>
     </div>
+    ${deliveryHTML}
     <div class="pdp-footer">
       <div class="pdp-footer-price" id="pdpFooterPrice">${priceLabel}</div>
       <button class="pdp-atc-btn" onclick="addToCartFromDetail('${pid}')" ${atcAvailable ? '' : 'disabled aria-disabled="true"'}>
@@ -628,6 +649,7 @@ function pdpSelectVariant(btn, pid) {
     if (heroImg) heroImg.src = transformImage(getVariantImage(p, variant), 800);
   }
   pdpUpdatePrice(pid);
+  pdpUpdateAtcBtn(pid);
 }
 
 function pdpSelectSize(btn, pid) {
@@ -661,13 +683,20 @@ function pdpUpdateAtcBtn(pid) {
   if (!p || !panel) return;
   const btn = panel.querySelector('.pdp-atc-btn');
   if (!btn) return;
-  const thumbColEl = panel.querySelector('.pdp-thumb-col.active');
-  const variantRaw = thumbColEl?.dataset.variant || '';
+  const chosenEl   = panel.querySelector('.pdp-thumb-col.active') || panel.querySelector('.v-pill.active');
+  const variantRaw = chosenEl?.dataset.variant || '';
   const vObj = variantRaw && p.variants
     ? p.variants.find(v => (v.name || v.label || v.value || '') === variantRaw)
     : null;
   const variantInStock = !vObj || vObj.in_stock !== false;
-  if (variantInStock) {
+  const available = p.active === true && !['coming_soon', 'out_of_stock', 'unavailable'].includes(p.availability);
+  const delivery = document.getElementById('pdpDelivery');
+  if (delivery) delivery.hidden = !(available && variantInStock);
+  if (!available) {
+    btn.disabled = true;
+    btn.setAttribute('aria-disabled', 'true');
+    btn.textContent = 'Unavailable';
+  } else if (variantInStock) {
     btn.disabled = false;
     btn.removeAttribute('aria-disabled');
     btn.textContent = 'Add to Cart';
@@ -880,7 +909,7 @@ function renderProducts(products) {
   groups.forEach((g, i) => { if (g.market) lastOf[g.market] = i; });
   grid.innerHTML = groups.map((group, gi) => {
     const head = group.label
-      ? `<div class="collection-head"><h3>${group.label}</h3>${group.note ? `<p>${group.note}</p>` : ''}</div>`
+      ? `<div class="collection-head"><h3>${group.label}</h3>${group.note ? `<p>${group.note}</p>` : ''}${group.story ? `<a class="link-go collection-story" href="${group.story}">Discover the story</a>` : ''}</div>`
       : '';
     const tiles = group.items.map(p => tileHTML(p, idx++)).join('');
     /* Bands use the site's shared band and sheet classes. Body and Professional overlap the band above. */
@@ -907,9 +936,39 @@ function renderProducts(products) {
 
 /* Self-care is shown as two collections. Other segments render as one group. */
 const COLLECTIONS = [
-  { key: 'intimate', tone: 'intimate', label: 'Intimate Collection', note: 'Specifically formulated for intimate areas. Can be used all over the body.' },
-  { key: 'body', tone: 'body', label: 'Body Collection', note: 'Formulated for all over the body, but not recommended for intimate areas.' },
+  { key: 'intimate', tone: 'intimate', label: 'Intimate Collection', note: 'Specialised care, thoughtfully formulated for intimate-area skin. External use only.', story: 'collections.html#intimate' },
+  { key: 'body', tone: 'body', label: 'Body Collection', note: 'Everyday body care. Not intended for intimate areas.', story: 'collections.html#body' },
 ];
+
+/* Ritual kits and the two products each one pairs. Used for the Bundle & Save badge. */
+const RITUAL_KITS = {
+  'refine-restore-ritual-kit': ['refine-exfoliating-scrub', 'restore-moisturising-cream'],
+  'body-ritual-kit': ['body-refine-exfoliating-scrub', 'body-restore-moisturising-cream'],
+};
+
+/* The saving comes from live prices, so it never states a figure that is not true. */
+function kitSaving(p) {
+  const parts = RITUAL_KITS[p.id];
+  if (!parts) return 0;
+  const kit = minPrice(p);
+  const prices = parts.map(id => { const x = findProduct(id); return x ? minPrice(x) : 0; });
+  if (!kit || prices.some(v => !v)) return 0;
+  return Math.max(0, Math.round((prices[0] + prices[1] - kit) * 100) / 100);
+}
+
+/* "Save R20.00" and "Free exfoliating gloves". The gift shows only when the kit lists gloves. */
+function kitPerks(p) {
+  if (!RITUAL_KITS[p.id]) return [];
+  const saving = kitSaving(p);
+  const gloves = (p.includes || []).some(i => /glove/i.test(i));
+  return [saving ? `Save R${saving.toFixed(2)}` : '', gloves ? 'Free exfoliating gloves' : ''].filter(Boolean);
+}
+
+/* Today in South Africa plus seven calendar days, weekends included. */
+function getItByDate(now = new Date()) {
+  const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Johannesburg' }).format(now).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 7)).toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
 
 const PRO_NOTE = 'Supplies for the pros who care for others.';
 
@@ -982,16 +1041,21 @@ function tileHTML(p, idx) {
       ? `R${lowest.toFixed(2)}`
       : 'Coming Soon';
     const name = esc(p.name || 'Product');
+    const perks = kitPerks(p);
+    const kitBadge = RITUAL_KITS[pid] ? '<div class="tile-badge tile-badge--kit">Bundle &amp; Save</div>' : '';
+    const perksHTML = perks.length ? `<div class="tile-perks">${perks.map(esc).join(' &middot; ')}</div>` : '';
 
     return `
 <button class="product-tile${unavailableClass}" data-pid="${esc(pid)}" aria-label="View ${name}" style="--i:${idx}">
   <div class="tile-img-wrap">
     ${badge}
+    ${kitBadge}
     ${imgHTML}
   </div>
   <div class="tile-info">
     <div class="tile-name">${name}</div>
     <div class="tile-price">${tilePriceLabel}</div>
+    ${perksHTML}
     <span class="tile-cta">View product</span>
   </div>
 </button>`;

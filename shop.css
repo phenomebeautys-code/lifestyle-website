@@ -517,3 +517,16 @@ body[data-segment] .collection--reviews [data-review-group] { display: block; }
 .delivery-note .free-bar { display: block; height: 6px; margin-top: 8px; border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
 .delivery-note .free-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--ink); transition: width 0.4s ease; }
 @media (prefers-reduced-motion: reduce) { .delivery-note .free-bar > span { transition: none; } }
+
+/* ── Ritual kits, collection story and delivery date ── */
+.tile-badge--kit { top: auto; bottom: 12px; background: var(--blush); color: #000; }
+.tile-perks { font-size: var(--fs-xs); font-weight: 600; color: var(--fg-soft); }
+.collection-story { margin-top: var(--sp-sm); }
+.pdp-perks { margin: 0 0 14px; font-size: var(--fs-sm); }
+.pdp-story { margin-top: var(--sp-md); }
+.pdp-delivery { flex-shrink: 0; display: grid; gap: 2px; padding: 9px 20px; border-top: 1px solid var(--line); background: var(--blush); color: #000; font-size: var(--fs-sm); line-height: 1.45; }
+.pdp-delivery[hidden] { display: none; }
+.pdp-delivery span { font-size: var(--fs-xs); }
+.pdp-ask { margin: var(--sp-md) 0 0; font-size: var(--fs-sm); }
+.pdp-trust { margin: 6px 0 0; font-size: var(--fs-xs); color: var(--fg-muted); }
+.product-desc p { white-space: pre-line; }
