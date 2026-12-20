@@ -507,6 +507,9 @@ body[data-segment] .collection--reviews [data-review-group] { display: block; }
 
 /* The bands end the products sheet, so it adds no bottom padding of its own. */
 .shop-section { padding-bottom: 0; }
+/* The footer sheet overlaps the last band by r-sheet. Like the last section on every other page,
+   that band keeps the full gap plus the overlap, so its review arrows and cards stay clear. */
+.product-grid > .collection:last-child { padding-bottom: calc(var(--half) + var(--r-sheet)); }
 
 /* A sheet band overlaps the band above it. As the first group it must not overlap the filter pills. */
 .collection--body.band--sheet:first-child,
